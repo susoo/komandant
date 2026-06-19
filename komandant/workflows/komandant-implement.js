@@ -218,7 +218,8 @@ Report pass/fail with output. Do not change code.`,
 // ---- 5. VERIFY + repair loop (acceptance gate) ----
 phase('Verify')
 async function runChecklist() {
-  const results = await parallel(u.checklist.map((c, idx) => () =>
+  const failVerdict = (c, why) => ({ text: c.text, pass: false, evidence: why })
+  return await parallel(u.checklist.map((c, idx) => () =>
     agent(
       c.kind === 'command'
         ? `Run this acceptance check (a shell command) for issue #${ISSUE} and report
@@ -227,9 +228,10 @@ Capture the exit code and output as evidence.`
         : `Evaluate this acceptance check for issue #${ISSUE} by inspecting the code and
 behavior. Check: "${c.text}". Determine pass/fail with concrete evidence.`,
       { schema: VERDICT_SCHEMA, phase: 'Verify', label: `check-${idx + 1}` },
-    ),
+    )
+      .then((v) => v || failVerdict(c, 'verification agent produced no result; treated as failure'))
+      .catch((e) => failVerdict(c, 'verification agent threw: ' + (e && e.message))),
   ))
-  return results.filter(Boolean)
 }
 let verdicts = await runChecklist()
 let round = 0

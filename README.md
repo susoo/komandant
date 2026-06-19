@@ -15,6 +15,35 @@ Fire-and-forget. Design: [`docs/superpowers/specs/2026-06-19-komandant-design.md
    `claude -w issue-<n> --dangerously-skip-permissions "<seed prompt>"`.
 4. If the launch fails, swap the label back so the issue retries next poll.
 
+## Worker workflow
+
+Each worker runs the reusable dynamic workflow `komandant-implement`, which takes
+the issue end-to-end: spec → plan → TDD implementation → the issue's
+`## Evaluation`/`## Tests` checklist → a PR linked with `Closes #<n>`. If the
+checklist still fails after 3 repair rounds (or the issue lacks a checklist, or is
+too ambiguous), the worker comments on the issue and opens no PR.
+
+Issues opted in via the trigger label should carry an acceptance checklist:
+
+    ## Evaluation
+    - [ ] `pytest tests/`
+    - [ ] `ruff check .`
+    - [ ] login returns 200 with valid credentials
+
+Backticked items are run as shell commands (exit 0 = pass); prose items are judged
+by an agent.
+
+### Install the workflow (once per host)
+
+The workflow must be available globally to every worker:
+
+    ln -sf "$PWD/komandant/workflows/komandant-implement.js" \
+      ~/.claude/workflows/komandant-implement.js
+
+Requires dynamic workflows enabled on the account (paid plan; Pro: toggle in
+`/config`). The worker's tmux window must stay open until the workflow finishes —
+workflows resume only within the same session.
+
 ## Requirements
 
 - `gh` (authenticated), `tmux` (one running session per repo), `claude` CLI.

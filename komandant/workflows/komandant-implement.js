@@ -143,8 +143,8 @@ ${checklistLines(u.checklist)}
 
 Read the relevant code first. You MUST create the spec file on disk with your
 file-writing tool at exactly:
-  docs/superpowers/specs/issue-${ISSUE}-design.md
-(create the docs/superpowers/specs directory if needed). Do not skip writing it.
+  docs/komandant/specs/issue-${ISSUE}-design.md
+(create the docs/komandant/specs directory if needed). Do not skip writing it.
 If the issue is too ambiguous to design a safe fix, write no file and return
 exactly "AMBIGUOUS: <reason>". Otherwise return that exact spec file path.`,
   { phase: 'Spec', label: 'spec-author' },
@@ -177,8 +177,8 @@ const plan = await agent(
 Each task has: a title, the files it touches, the failing test to write first, and
 done-criteria. Execution order = array order. You MUST create the plan file on
 disk with your file-writing tool at exactly:
-  docs/superpowers/plans/issue-${ISSUE}-plan.md
-(create the docs/superpowers/plans directory if needed) and return that exact path
+  docs/komandant/plans/issue-${ISSUE}-plan.md
+(create the docs/komandant/plans directory if needed) and return that exact path
 as plan_path.
 The plan MUST cover every acceptance-checklist item:
 ${checklistLines(u.checklist)}
@@ -300,8 +300,8 @@ Run \`${u.repo.testCmd}\` afterward.`,
 const pr = await agent(
   `Open the pull request for issue #${ISSUE} in repo ${SLUG}.
 1. Stage ALL changes with \`git add -A\` — this MUST include the code, the tests,
-   AND the audit-trail docs at docs/superpowers/specs/issue-${ISSUE}-design.md and
-   docs/superpowers/plans/issue-${ISSUE}-plan.md. Then commit with a
+   AND the audit-trail docs at docs/komandant/specs/issue-${ISSUE}-design.md and
+   docs/komandant/plans/issue-${ISSUE}-plan.md. Then commit with a
    conventional-commit message referencing the issue.
 2. Push the current branch: git push -u origin ${BRANCH}
 3. Open the PR:

@@ -11,24 +11,26 @@ export const meta = {
   ],
 }
 
-// ---- args ----
-if (!args || typeof args.issue !== 'number' || typeof args.slug !== 'string') {
+// ---- args (may arrive as an object or, from a worker invocation, a JSON string) ----
+let parsedArgs = args
+if (typeof parsedArgs === 'string') parsedArgs = JSON.parse(parsedArgs)
+if (!parsedArgs || typeof parsedArgs.issue !== 'number' || typeof parsedArgs.slug !== 'string') {
   throw new Error('komandant-implement requires args {issue:<number>, slug:"owner/repo"}; got ' + JSON.stringify(args))
 }
-const ISSUE = args.issue
-const SLUG = args.slug
-const BRANCH = `issue-${ISSUE}`
+const ISSUE = parsedArgs.issue
+const SLUG = parsedArgs.slug
 const MAX_REPAIR_ROUNDS = 3
 
 // ---- schemas ----
 const UNDERSTAND_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['title', 'body', 'url', 'base', 'checklist_found', 'checklist', 'repo'],
+  required: ['title', 'body', 'url', 'base', 'branch', 'checklist_found', 'checklist', 'repo'],
   properties: {
     title: { type: 'string' },
     body: { type: 'string' },
     url: { type: 'string' },
     base: { type: 'string' },
+    branch: { type: 'string' },
     checklist_found: { type: 'boolean' },
     checklist: {
       type: 'array',
@@ -96,7 +98,7 @@ const checklistLines = (cl) => cl.map((c) => `- (${c.kind}) ${c.text}`).join('\n
 // ---- 1. UNDERSTAND ----
 phase('Understand')
 const u = await agent(
-  `You are in a git worktree on branch ${BRANCH} of repo ${SLUG}.
+  `You are in a git worktree for issue #${ISSUE} of repo ${SLUG}.
 1. Fetch the issue: gh issue view ${ISSUE} -R ${SLUG} --json title,body,url
 2. Find the acceptance checklist: a markdown section headed exactly "## Evaluation"
    or "## Tests" containing "- [ ]" items. If no such heading exists, set
@@ -105,10 +107,13 @@ const u = await agent(
    backticks or a fenced block), otherwise kind="prose".
 4. Resolve the base branch:
    gh repo view ${SLUG} --json defaultBranchRef -q .defaultBranchRef.name
-5. Inspect the repo (read-only) to determine the test command, the lint command
+5. Resolve the CURRENT git branch (do NOT assume its name):
+   git rev-parse --abbrev-ref HEAD
+6. Inspect the repo (read-only) to determine the test command, the lint command
    (empty string if none), the project layout, and relevant conventions (README,
    pyproject.toml/package.json, existing tests).
-Return the structured data. Do not modify anything.`,
+Return the structured data (base = default branch, branch = current branch). Do
+not modify anything.`,
   { schema: UNDERSTAND_SCHEMA, phase: 'Understand', label: 'fetch+comprehend' },
 )
 if (!u) return await failOnIssue('understand', 'understand agent produced no result')
@@ -116,6 +121,7 @@ if (!u.checklist_found || !u.checklist.length) {
   return await failOnIssue('understand', 'No "## Evaluation"/"## Tests" checklist found in the issue; cannot determine acceptance criteria.')
 }
 const BASE = u.base
+const BRANCH = u.branch
 
 // ---- 2. SPEC ----
 phase('Spec')
@@ -130,10 +136,12 @@ ${u.body}
 The implementation MUST satisfy this acceptance checklist:
 ${checklistLines(u.checklist)}
 
-Read the relevant code first. Write the spec to
-docs/superpowers/specs/$(date +%F)-issue-${ISSUE}.md (run \`date +%F\` for the date).
+Read the relevant code first. You MUST create the spec file on disk with your
+file-writing tool at exactly:
+  docs/superpowers/specs/issue-${ISSUE}-design.md
+(create the docs/superpowers/specs directory if needed). Do not skip writing it.
 If the issue is too ambiguous to design a safe fix, write no file and return
-exactly "AMBIGUOUS: <reason>". Otherwise return the spec file path only.`,
+exactly "AMBIGUOUS: <reason>". Otherwise return that exact spec file path.`,
   { phase: 'Spec', label: 'spec-author' },
 )
 if (!specPath) return await failOnIssue('spec', 'spec author produced no result')
@@ -162,8 +170,11 @@ phase('Plan')
 const plan = await agent(
   `Read the design spec at ${specPath}. Produce an ordered TDD implementation plan.
 Each task has: a title, the files it touches, the failing test to write first, and
-done-criteria. Execution order = array order. Also write the plan as readable
-markdown to docs/superpowers/plans/$(date +%F)-issue-${ISSUE}.md and return its path.
+done-criteria. Execution order = array order. You MUST create the plan file on
+disk with your file-writing tool at exactly:
+  docs/superpowers/plans/issue-${ISSUE}-plan.md
+(create the docs/superpowers/plans directory if needed) and return that exact path
+as plan_path.
 The plan MUST cover every acceptance-checklist item:
 ${checklistLines(u.checklist)}
 Return the structured plan.`,
@@ -283,9 +294,11 @@ Run \`${u.repo.testCmd}\` afterward.`,
 }
 const pr = await agent(
   `Open the pull request for issue #${ISSUE} in repo ${SLUG}.
-1. Stage and commit ALL changes (code, spec, plan) with a conventional-commit
-   message referencing the issue.
-2. Push the branch: git push -u origin ${BRANCH}
+1. Stage ALL changes with \`git add -A\` — this MUST include the code, the tests,
+   AND the audit-trail docs at docs/superpowers/specs/issue-${ISSUE}-design.md and
+   docs/superpowers/plans/issue-${ISSUE}-plan.md. Then commit with a
+   conventional-commit message referencing the issue.
+2. Push the current branch: git push -u origin ${BRANCH}
 3. Open the PR:
    gh pr create -R ${SLUG} --base ${BASE} --head ${BRANCH} --title "<concise title>" --body "<body>"
    The body MUST contain "Closes #${ISSUE}", a summary of the change, and the

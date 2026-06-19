@@ -35,13 +35,14 @@ by an agent.
 
 ### Install the workflow (once per host)
 
-The workflow must be available globally to every worker:
+The workflow must be available globally to every worker. Run this **from the
+repository root**:
 
     ln -sf "$PWD/komandant/workflows/komandant-implement.js" \
       ~/.claude/workflows/komandant-implement.js
 
-Requires dynamic workflows enabled on the account (paid plan; Pro: toggle in
-`/config`). The worker's tmux window must stay open until the workflow finishes —
+Requires dynamic workflows to be enabled for your account (see Claude Code's
+dynamic-workflows setting). The worker's tmux window must stay open until the workflow finishes —
 workflows resume only within the same session.
 
 ## Requirements

@@ -75,7 +75,8 @@ const VERDICT_SCHEMA = {
 // ---- failure path: comment on the issue, no PR, leave the label ----
 async function failOnIssue(stage, summary) {
   log(`FAILURE at ${stage}: ${summary}`)
-  await agent(
+  const phaseTitle = stage.charAt(0).toUpperCase() + stage.slice(1)
+  const commented = await agent(
     `Document an autonomous-implementation failure on a GitHub issue.
 Repo: ${SLUG}. Issue: #${ISSUE}. Stage that failed: ${stage}.
 Run exactly one command:
@@ -84,8 +85,9 @@ The body must clearly state the failing stage, this summary, and what was
 attempted so a human can take over:
 ${summary}
 Do NOT open a pull request. Do NOT change any labels.`,
-    { phase: 'Finalize', label: 'fail-comment' },
+    { phase: phaseTitle, label: 'fail-comment' },
   )
+  if (!commented) log(`WARNING: failure-comment agent produced no result; issue #${ISSUE} was NOT commented (stage ${stage})`)
   return { status: 'failed', stage, summary }
 }
 
@@ -109,7 +111,7 @@ const u = await agent(
 Return the structured data. Do not modify anything.`,
   { schema: UNDERSTAND_SCHEMA, phase: 'Understand', label: 'fetch+comprehend' },
 )
-if (!u) return { status: 'error', stage: 'understand', summary: 'understand agent produced no result' }
+if (!u) return await failOnIssue('understand', 'understand agent produced no result')
 if (!u.checklist_found || !u.checklist.length) {
   return await failOnIssue('understand', 'No "## Evaluation"/"## Tests" checklist found in the issue; cannot determine acceptance criteria.')
 }
@@ -134,7 +136,7 @@ If the issue is too ambiguous to design a safe fix, write no file and return
 exactly "AMBIGUOUS: <reason>". Otherwise return the spec file path only.`,
   { phase: 'Spec', label: 'spec-author' },
 )
-if (!specPath) return { status: 'error', stage: 'spec', summary: 'spec author produced no result' }
+if (!specPath) return await failOnIssue('spec', 'spec author produced no result')
 if (specPath.trim().startsWith('AMBIGUOUS')) {
   return await failOnIssue('spec', `Issue too ambiguous to implement autonomously. ${specPath.trim()}`)
 }

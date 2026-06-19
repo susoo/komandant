@@ -1,6 +1,6 @@
 export const meta = {
   name: 'komandant-implement',
-  description: 'Autonomously implement a labelled GitHub issue end-to-end: spec, plan, TDD implementation, run the issue Evaluation/Tests checklist, then open a linked PR (or comment on the issue on failure).',
+  description: 'Autonomously implement a labelled GitHub issue end-to-end: spec, plan, TDD implementation, run the issue Evaluation/Tests checklist, then open a linked PR and swap the label to finished (or comment on the issue and swap to feedback-required on failure).',
   phases: [
     { title: 'Understand' },
     { title: 'Spec' },
@@ -16,6 +16,10 @@ let parsedArgs = args
 if (typeof parsedArgs === 'string') parsedArgs = JSON.parse(parsedArgs)
 if (!parsedArgs || typeof parsedArgs.issue !== 'number' || typeof parsedArgs.slug !== 'string') {
   throw new Error('komandant-implement requires args {issue:<number>, slug:"owner/repo"}; got ' + JSON.stringify(args))
+}
+const LABELS = parsedArgs.labels
+if (!LABELS || typeof LABELS.in_progress !== 'string' || typeof LABELS.finished !== 'string' || typeof LABELS.feedback !== 'string') {
+  throw new Error('komandant-implement requires args.labels {in_progress, finished, feedback} (strings); got ' + JSON.stringify(args))
 }
 const ISSUE = parsedArgs.issue
 const SLUG = parsedArgs.slug
@@ -74,22 +78,23 @@ const VERDICT_SCHEMA = {
   properties: { text: { type: 'string' }, pass: { type: 'boolean' }, evidence: { type: 'string' } },
 }
 
-// ---- failure path: comment on the issue, no PR, leave the label ----
+// ---- failure path: comment on the issue, no PR, flip label to feedback-required ----
 async function failOnIssue(stage, summary) {
   log(`FAILURE at ${stage}: ${summary}`)
   const phaseTitle = stage.charAt(0).toUpperCase() + stage.slice(1)
   const commented = await agent(
-    `Document an autonomous-implementation failure on a GitHub issue.
-Repo: ${SLUG}. Issue: #${ISSUE}. Stage that failed: ${stage}.
-Run exactly one command:
+    `Document an autonomous-implementation failure on a GitHub issue and flag it for
+a human. Repo: ${SLUG}. Issue: #${ISSUE}. Stage that failed: ${stage}.
+Run exactly these two commands:
   gh issue comment ${ISSUE} -R ${SLUG} --body "<body>"
-The body must clearly state the failing stage, this summary, and what was
+  gh issue edit ${ISSUE} -R ${SLUG} --remove-label "${LABELS.in_progress}" --add-label "${LABELS.feedback}"
+The comment body must clearly state the failing stage, this summary, and what was
 attempted so a human can take over:
 ${summary}
-Do NOT open a pull request. Do NOT change any labels.`,
+Do NOT open a pull request. Do NOT change any labels other than the swap above.`,
     { phase: phaseTitle, label: 'fail-comment' },
   )
-  if (!commented) log(`WARNING: failure-comment agent produced no result; issue #${ISSUE} was NOT commented (stage ${stage})`)
+  if (!commented) log(`WARNING: failure agent produced no result; issue #${ISSUE} may NOT be commented or relabelled to ${LABELS.feedback} (stage ${stage})`)
   return { status: 'failed', stage, summary }
 }
 
@@ -309,4 +314,12 @@ Return the PR URL only.`,
 )
 if (!pr) return await failOnIssue('finalize', 'PR creation agent produced no result after a green checklist.')
 log(`PR opened: ${pr}`)
+const relabelled = await agent(
+  `The pull request for issue #${ISSUE} in repo ${SLUG} is open (${pr}). Mark the
+issue as finished. Run exactly one command:
+  gh issue edit ${ISSUE} -R ${SLUG} --remove-label "${LABELS.in_progress}" --add-label "${LABELS.finished}"
+Return the command output.`,
+  { phase: 'Finalize', label: 'mark-finished' },
+)
+if (!relabelled) log(`WARNING: relabel agent produced no result; issue #${ISSUE} may still carry ${LABELS.in_progress} instead of ${LABELS.finished}`)
 return { status: 'success', issue: ISSUE, slug: SLUG, branch: BRANCH, pr, checklist: verdicts }

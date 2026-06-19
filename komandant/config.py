@@ -10,6 +10,8 @@ class Config:
     poll_interval: int
     trigger_label: str
     in_progress_label: str
+    finished_label: str
+    feedback_label: str
     log_file: str
     repos: list[RepoConfig]
 
@@ -27,6 +29,8 @@ def load_config(path: str) -> Config:
     poll_interval = _require(data, "poll_interval", "[top level]")
     trigger_label = _require(data, "trigger_label", "[top level]")
     in_progress_label = _require(data, "in_progress_label", "[top level]")
+    finished_label = _require(data, "finished_label", "[top level]")
+    feedback_label = _require(data, "feedback_label", "[top level]")
     log_file = _require(data, "log_file", "[top level]")
 
     if not isinstance(poll_interval, int) or poll_interval <= 0:
@@ -52,6 +56,8 @@ def load_config(path: str) -> Config:
         poll_interval=poll_interval,
         trigger_label=trigger_label,
         in_progress_label=in_progress_label,
+        finished_label=finished_label,
+        feedback_label=feedback_label,
         log_file=log_file,
         repos=repos,
     )

@@ -27,6 +27,8 @@ class TestConfig(unittest.TestCase):
 poll_interval = 30
 trigger_label = "komandant"
 in_progress_label = "komandant-in-progress"
+finished_label = "komandant-finished"
+feedback_label = "komandant-feedback-required"
 log_file = "~/.komandant/x.log"
 
 [[repo]]
@@ -42,6 +44,8 @@ label = "ai-fix"
             self.assertEqual(cfg.poll_interval, 30)
             self.assertEqual(cfg.trigger_label, "komandant")
             self.assertEqual(cfg.in_progress_label, "komandant-in-progress")
+            self.assertEqual(cfg.finished_label, "komandant-finished")
+            self.assertEqual(cfg.feedback_label, "komandant-feedback-required")
             self.assertEqual(len(cfg.repos), 2)
             self.assertEqual(cfg.repos[0].label, "komandant")  # default
             self.assertEqual(cfg.repos[1].label, "ai-fix")     # override
@@ -68,6 +72,8 @@ session = "foo"
 poll_interval = 30
 trigger_label = "komandant"
 in_progress_label = "komandant-in-progress"
+finished_label = "komandant-finished"
+feedback_label = "komandant-feedback-required"
 log_file = "x.log"
 
 [[repo]]
@@ -85,6 +91,8 @@ session = "foo"
 poll_interval = 30
 trigger_label = "komandant"
 in_progress_label = "komandant-in-progress"
+finished_label = "komandant-finished"
+feedback_label = "komandant-feedback-required"
 log_file = "x.log"
 
 [[repo]]
@@ -100,6 +108,8 @@ session = "foo"
 poll_interval = 30
 trigger_label = "komandant"
 in_progress_label = "komandant-in-progress"
+finished_label = "komandant-finished"
+feedback_label = "komandant-feedback-required"
 log_file = "x.log"
 repo = []
 """)

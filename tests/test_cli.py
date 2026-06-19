@@ -13,6 +13,8 @@ def _cfg(repo):
         poll_interval=60,
         trigger_label="komandant",
         in_progress_label="komandant-in-progress",
+        finished_label="komandant-finished",
+        feedback_label="komandant-feedback-required",
         log_file="x.log",
         repos=[repo],
     )
@@ -71,7 +73,7 @@ class TestRunResilience(unittest.TestCase):
     def test_one_repo_failure_does_not_stop_others(self):
         r1 = RepoConfig(path="/repos/a", session="a", label="komandant")
         r2 = RepoConfig(path="/repos/b", session="b", label="komandant")
-        cfg = Config(60, "komandant", "komandant-in-progress", "x.log", [r1, r2])
+        cfg = Config(60, "komandant", "komandant-in-progress", "komandant-finished", "komandant-feedback-required", "x.log", [r1, r2])
 
         with mock.patch("komandant.cli.resolve_slugs", return_value={"/repos/a": "o/a", "/repos/b": "o/b"}), \
              mock.patch("komandant.cli.process_repo") as pr:

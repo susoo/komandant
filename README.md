@@ -19,9 +19,11 @@ Fire-and-forget. Design: [`docs/superpowers/specs/2026-06-19-komandant-design.md
 
 Each worker runs the reusable dynamic workflow `komandant-implement`, which takes
 the issue end-to-end: spec → plan → TDD implementation → the issue's
-`## Evaluation`/`## Tests` checklist → a PR linked with `Closes #<n>`. If the
+`## Evaluation`/`## Tests` checklist → a PR linked with `Closes #<n>`. On a green
+PR it swaps the issue label `in_progress_label` -> `finished_label`. If the
 checklist still fails after 3 repair rounds (or the issue lacks a checklist, or is
-too ambiguous), the worker comments on the issue and opens no PR.
+too ambiguous), the worker comments on the issue, opens no PR, and swaps the label
+`in_progress_label` -> `feedback_label` so a human is flagged.
 
 Issues opted in via the trigger label should carry an acceptance checklist:
 
@@ -49,8 +51,9 @@ workflows resume only within the same session.
 
 - `gh` (authenticated), `tmux` (one running session per repo), `claude` CLI.
 - Python 3.13+.
-- Each repo must already have the `trigger_label` and `in_progress_label`
-  created on GitHub (komandant does not create them).
+- Each repo must already have the `trigger_label`, `in_progress_label`,
+  `finished_label`, and `feedback_label` created on GitHub (komandant does not
+  create them).
 
 ## Usage
 

@@ -20,18 +20,25 @@ func stub(t *testing.T, stdout, stderr string, err error) *[]string {
 }
 
 func TestWindowName(t *testing.T) {
-	if WindowName(42) != "issue-42" {
-		t.Fatalf("got %q", WindowName(42))
+	got := WindowName(model.Issue{Number: 43, Title: "fix: blabla bla"})
+	if got != "fix: blabla bla (43)" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestWorktreeName(t *testing.T) {
+	if WorktreeName(42) != "issue-42" {
+		t.Fatalf("got %q", WorktreeName(42))
 	}
 }
 
 func TestBuildCommand(t *testing.T) {
 	repo := model.RepoConfig{Path: "/r", Session: "foo"}
-	cmd := BuildCommand(repo, model.Issue{Number: 7}, "/tmp/p.txt")
+	cmd := BuildCommand(repo, model.Issue{Number: 7, Title: "fix: thing"}, "/tmp/p.txt")
 	want := []string{
 		"tmux", "new-window", "-d",
 		"-t", "foo",
-		"-n", "issue-7",
+		"-n", "fix: thing (7)",
 		"-c", "/r",
 		`claude -w issue-7 --dangerously-skip-permissions "$(cat '/tmp/p.txt')"`,
 	}

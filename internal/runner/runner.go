@@ -86,7 +86,7 @@ func processRepo(cfg *config.Config, repo model.RepoConfig, slug string, dryRun 
 }
 
 func processIssue(cfg *config.Config, repo model.RepoConfig, slug string, issue model.Issue, dryRun bool, log *slog.Logger) {
-	name := launcher.WindowName(issue.Number)
+	name := launcher.WindowName(issue)
 	labels := map[string]string{
 		"in_progress": cfg.InProgressLabel,
 		"finished":    cfg.FinishedLabel,

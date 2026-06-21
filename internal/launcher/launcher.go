@@ -31,7 +31,16 @@ var loginShells = map[string]bool{
 	"dash": true, "ksh": true, "tcsh": true, "csh": true,
 }
 
-func WindowName(number int) string {
+// WindowName is the tmux window's display name: the issue's conventional-commit
+// title with its number appended, e.g. "fix: blabla bla (43)".
+func WindowName(issue model.Issue) string {
+	return fmt.Sprintf("%s (%d)", issue.Title, issue.Number)
+}
+
+// WorktreeName is the git worktree/branch name passed to `claude -w`. It must be
+// filesystem- and ref-safe, so it stays the plain "issue-N" form regardless of
+// the (spaced, punctuated) window display name.
+func WorktreeName(number int) string {
 	return fmt.Sprintf("issue-%d", number)
 }
 
@@ -135,8 +144,10 @@ func HasWindow(session, name string) (bool, error) {
 		return false, fmt.Errorf("tmux list-windows failed for session %q: %s",
 			session, strings.TrimSpace(stderr))
 	}
-	for _, w := range strings.Fields(out) {
-		if w == name {
+	// Split on newlines, not whitespace: window names carry spaces (e.g.
+	// "fix: blabla bla (43)"), so strings.Fields would shred them into tokens.
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == name {
 			return true, nil
 		}
 	}
@@ -150,13 +161,12 @@ func shellQuote(s string) string {
 }
 
 func BuildCommand(repo model.RepoConfig, issue model.Issue, promptFile string) []string {
-	name := WindowName(issue.Number)
 	inner := fmt.Sprintf(`claude -w %s --dangerously-skip-permissions "$(cat %s)"`,
-		name, shellQuote(promptFile))
+		WorktreeName(issue.Number), shellQuote(promptFile))
 	return []string{
 		"tmux", "new-window", "-d",
 		"-t", repo.Session,
-		"-n", name,
+		"-n", WindowName(issue),
 		"-c", repo.Path,
 		inner,
 	}

@@ -67,6 +67,95 @@ func TestLaunchError(t *testing.T) {
 	}
 }
 
+func TestControllerAlive(t *testing.T) {
+	cases := []struct {
+		stdout string
+		err    error
+		want   bool
+	}{
+		{"node\n", nil, true},
+		{"claude\n", nil, true},
+		{"zsh\n", nil, false},
+		{"bash\n", nil, false},
+		{"", nil, false},
+		{"", errFake{}, false}, // no session/window
+	}
+	for _, c := range cases {
+		stub(t, c.stdout, "", c.err)
+		if got := ControllerAlive(); got != c.want {
+			t.Fatalf("ControllerAlive(%q,%v) = %v, want %v", c.stdout, c.err, got, c.want)
+		}
+	}
+}
+
+func TestControllerSpawnCmdSessionMissing(t *testing.T) {
+	stub(t, "", "", errFake{}) // has-session errors → session absent
+	got, err := ControllerSpawnCmd("/wd")
+	want := []string{
+		"tmux", "new-session", "-d",
+		"-s", "komandant", "-n", "komandant",
+		"-c", "/wd",
+		"claude --remote-control komandant --dangerously-skip-permissions",
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v err %v", got, err)
+	}
+}
+
+func TestControllerSpawnCmdWindowMissing(t *testing.T) {
+	// has-session ok (nil); list-windows lacks "komandant" (only the typo'd one).
+	stub(t, "komandat\nother\n", "", nil)
+	got, err := ControllerSpawnCmd("/wd")
+	want := []string{
+		"tmux", "new-window", "-d",
+		"-t", "komandant", "-n", "komandant",
+		"-c", "/wd",
+		"claude --remote-control komandant --dangerously-skip-permissions",
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v err %v", got, err)
+	}
+}
+
+func TestControllerSpawnCmdWindowDead(t *testing.T) {
+	// has-session ok; list-windows contains "komandant" → respawn that window.
+	stub(t, "komandant\nkomandat\n", "", nil)
+	got, err := ControllerSpawnCmd("/wd")
+	want := []string{
+		"tmux", "respawn-window", "-k",
+		"-t", "komandant:komandant", "-c", "/wd",
+		"claude --remote-control komandant --dangerously-skip-permissions",
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v err %v", got, err)
+	}
+}
+
+func TestSpawnControllerError(t *testing.T) {
+	// stub captures the final call (new-session) and returns the error for it.
+	stub(t, "", "boom", errFake{})
+	if err := SpawnController("/wd"); err == nil {
+		t.Fatal("expected spawn error")
+	}
+}
+
+func TestEnsureControllerAliveSkipsSpawn(t *testing.T) {
+	stub(t, "node\n", "", nil)
+	spawned, err := EnsureController("/wd")
+	if err != nil || spawned {
+		t.Fatalf("alive controller: want false,nil got %v,%v", spawned, err)
+	}
+}
+
+func TestEnsureControllerDeadSpawns(t *testing.T) {
+	// list-panes returns a shell (dead), kill+new-session succeed.
+	stub(t, "zsh\n", "", nil)
+	spawned, err := EnsureController("/wd")
+	if err != nil || !spawned {
+		t.Fatalf("dead controller: want true,nil got %v,%v", spawned, err)
+	}
+}
+
 type errFake struct{}
 
 func (errFake) Error() string { return "exit status 1" }

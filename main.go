@@ -62,7 +62,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := runner.Run(cfg, *once, *dryRun, log); err != nil {
+	controllerDir, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := runner.Run(cfg, controllerDir, *once, *dryRun, log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}

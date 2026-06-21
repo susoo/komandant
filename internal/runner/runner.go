@@ -15,16 +15,19 @@ import (
 
 // Swappable seams for testing.
 var (
-	repoSlug    = github.RepoSlug
-	listIssues  = github.ListIssues
-	swapLabel   = github.SwapLabel
-	hasWindow   = launcher.HasWindow
-	launch      = launcher.Launch
-	writePrompt = prompt.WritePromptFile
-	buildCmd    = launcher.BuildCommand
+	repoSlug         = github.RepoSlug
+	listIssues       = github.ListIssues
+	swapLabel        = github.SwapLabel
+	hasWindow        = launcher.HasWindow
+	launch           = launcher.Launch
+	writePrompt      = prompt.WritePromptFile
+	buildCmd         = launcher.BuildCommand
+	controllerAlive  = launcher.ControllerAlive
+	ensureController = launcher.EnsureController
+	controllerCmd    = launcher.ControllerSpawnCmd
 )
 
-func Run(cfg *config.Config, once, dryRun bool, log *slog.Logger) error {
+func Run(cfg *config.Config, controllerDir string, once, dryRun bool, log *slog.Logger) error {
 	slugs := make(map[string]string, len(cfg.Repos))
 	for _, repo := range cfg.Repos {
 		slug, err := repoSlug(repo.Path)
@@ -34,6 +37,7 @@ func Run(cfg *config.Config, once, dryRun bool, log *slog.Logger) error {
 		slugs[repo.Path] = slug
 	}
 	for {
+		runController(controllerDir, dryRun, log)
 		log.Info("poll cycle start", "repos", len(cfg.Repos))
 		for _, repo := range cfg.Repos {
 			processRepo(cfg, repo, slugs[repo.Path], dryRun, log)
@@ -42,6 +46,30 @@ func Run(cfg *config.Config, once, dryRun bool, log *slog.Logger) error {
 			return nil
 		}
 		time.Sleep(time.Duration(cfg.PollInterval) * time.Second)
+	}
+}
+
+// runController keeps the remote-control controller claude alive. A failure is
+// logged but never blocks issue polling — the controller is auxiliary.
+func runController(workdir string, dryRun bool, log *slog.Logger) {
+	if dryRun {
+		if !controllerAlive() {
+			cmd, err := controllerCmd(workdir)
+			if err != nil {
+				log.Error("controller dry-run probe failed", "err", err)
+				return
+			}
+			log.Info("DRY RUN controller spawn", "cmd", strings.Join(cmd, " "))
+		}
+		return
+	}
+	spawned, err := ensureController(workdir)
+	if err != nil {
+		log.Error("controller ensure failed", "err", err)
+		return
+	}
+	if spawned {
+		log.Info("controller spawned", "session", launcher.ControllerSession)
 	}
 }
 

@@ -18,8 +18,115 @@ var runCmd = func(args ...string) (string, string, error) {
 	return out.String(), errb.String(), err
 }
 
+// The komandant session is reserved for the remote-control controller claude.
+// A repo whose `session` is also "komandant" would collide with it.
+const (
+	ControllerSession = "komandant"
+	ControllerWindow  = "komandant"
+	ControllerRCName  = "komandant"
+)
+
+var loginShells = map[string]bool{
+	"sh": true, "bash": true, "zsh": true, "fish": true,
+	"dash": true, "ksh": true, "tcsh": true, "csh": true,
+}
+
 func WindowName(number int) string {
 	return fmt.Sprintf("issue-%d", number)
+}
+
+// ControllerAlive reports whether a claude is running in the controller window.
+// It inspects the pane's current command: a login shell means claude has exited
+// and left a bare prompt; anything else (node/claude) means it is up.
+//
+// A list-panes error means the session or window is absent, which is just the
+// not-alive signal — a genuinely broken tmux surfaces loudly in SpawnController.
+func ControllerAlive() bool {
+	out, _, err := runCmd("tmux", "list-panes",
+		"-t", ControllerSession+":"+ControllerWindow,
+		"-F", "#{pane_current_command}")
+	if err != nil {
+		return false
+	}
+	fields := strings.Fields(out)
+	if len(fields) == 0 {
+		return false
+	}
+	return !loginShells[fields[0]]
+}
+
+func controllerInner() string {
+	return fmt.Sprintf("claude --remote-control %s --dangerously-skip-permissions",
+		ControllerRCName)
+}
+
+// sessionExists reports whether the named tmux session is present. A non-nil
+// error means the session is absent (has-session exits non-zero) — a genuinely
+// broken tmux surfaces loudly at the create call that follows.
+func sessionExists(name string) bool {
+	_, _, err := runCmd("tmux", "has-session", "-t", name)
+	return err == nil
+}
+
+// ControllerSpawnCmd returns the tmux command that creates the controller,
+// based on current tmux state, without destroying anything:
+//   - session absent       → new-session (session + window)
+//   - window absent         → new-window in the existing session
+//   - window present (dead) → respawn-window, replacing the dead shell
+//
+// Probing is read-only, so this is also safe to call in dry-run.
+func ControllerSpawnCmd(workdir string) ([]string, error) {
+	inner := controllerInner()
+	target := ControllerSession + ":" + ControllerWindow
+	if !sessionExists(ControllerSession) {
+		return []string{
+			"tmux", "new-session", "-d",
+			"-s", ControllerSession, "-n", ControllerWindow,
+			"-c", workdir, inner,
+		}, nil
+	}
+	win, err := HasWindow(ControllerSession, ControllerWindow)
+	if err != nil {
+		return nil, err
+	}
+	if win {
+		return []string{
+			"tmux", "respawn-window", "-k",
+			"-t", target, "-c", workdir, inner,
+		}, nil
+	}
+	return []string{
+		"tmux", "new-window", "-d",
+		"-t", ControllerSession, "-n", ControllerWindow,
+		"-c", workdir, inner,
+	}, nil
+}
+
+// SpawnController creates the controller window only where it is missing or
+// dead, never tearing down an existing session or live window.
+func SpawnController(workdir string) error {
+	cmd, err := ControllerSpawnCmd(workdir)
+	if err != nil {
+		return err
+	}
+	_, stderr, err := runCmd(cmd...)
+	if err != nil {
+		return fmt.Errorf("controller %s failed for session %q: %s",
+			cmd[1], ControllerSession, strings.TrimSpace(stderr))
+	}
+	return nil
+}
+
+// EnsureController spawns the controller if it is not already alive.
+// It returns true when a spawn happened.
+func EnsureController(workdir string) (bool, error) {
+	if ControllerAlive() {
+		return false, nil
+	}
+	if err := SpawnController(workdir); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func HasWindow(session, name string) (bool, error) {

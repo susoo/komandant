@@ -28,7 +28,8 @@ func baseCfg(repo model.RepoConfig) *config.Config {
 // installSeams swaps every seam and restores them after the test.
 func installSeams(t *testing.T) {
 	t.Helper()
-	orig := []any{repoSlug, listIssues, swapLabel, hasWindow, launch, writePrompt, buildCmd}
+	orig := []any{repoSlug, listIssues, swapLabel, hasWindow, launch, writePrompt, buildCmd,
+		controllerAlive, ensureController, controllerCmd}
 	t.Cleanup(func() {
 		repoSlug = orig[0].(func(string) (string, error))
 		listIssues = orig[1].(func(model.RepoConfig, string) ([]model.Issue, error))
@@ -37,9 +38,16 @@ func installSeams(t *testing.T) {
 		launch = orig[4].(func(model.RepoConfig, model.Issue, string) error)
 		writePrompt = orig[5].(func(model.Issue, string, map[string]string) (string, error))
 		buildCmd = orig[6].(func(model.RepoConfig, model.Issue, string) []string)
+		controllerAlive = orig[7].(func() bool)
+		ensureController = orig[8].(func(string) (bool, error))
+		controllerCmd = orig[9].(func(string) ([]string, error))
 	})
 	writePrompt = func(model.Issue, string, map[string]string) (string, error) { return "/tmp/p", nil }
 	buildCmd = func(model.RepoConfig, model.Issue, string) []string { return []string{"tmux", "..."} }
+	// Controller defaults: alive and a no-op ensure, so tests don't hit real tmux.
+	controllerAlive = func() bool { return true }
+	ensureController = func(string) (bool, error) { return false, nil }
+	controllerCmd = func(string) ([]string, error) { return []string{"tmux", "..."}, nil }
 }
 
 func TestHappyPathSwapsThenLaunches(t *testing.T) {
@@ -59,7 +67,7 @@ func TestHappyPathSwapsThenLaunches(t *testing.T) {
 		calls = append(calls, "launch")
 		return nil
 	}
-	if err := Run(baseCfg(repo), true, false, quietLog()); err != nil {
+	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"swap:komandant>ip", "launch"}
@@ -79,7 +87,7 @@ func TestDryRunDoesNotSwap(t *testing.T) {
 	hasWindow = func(string, string) (bool, error) { return false, nil }
 	swapLabel = func(string, int, string, string) error { swapped = true; return nil }
 	launch = func(model.RepoConfig, model.Issue, string) error { swapped = true; return nil }
-	if err := Run(baseCfg(repo), true, true, quietLog()); err != nil {
+	if err := Run(baseCfg(repo), "/wd", true, true, quietLog()); err != nil {
 		t.Fatal(err)
 	}
 	if swapped {
@@ -104,7 +112,7 @@ func TestLaunchFailureReverts(t *testing.T) {
 		calls = append(calls, "launch-fail")
 		return errFake{}
 	}
-	if err := Run(baseCfg(repo), true, false, quietLog()); err != nil {
+	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"swap:komandant>ip", "launch-fail", "swap:ip>komandant"}
@@ -124,7 +132,7 @@ func TestExistingWindowSkips(t *testing.T) {
 	hasWindow = func(string, string) (bool, error) { return true, nil }
 	swapLabel = func(string, int, string, string) error { swapped = true; return nil }
 	launch = func(model.RepoConfig, model.Issue, string) error { swapped = true; return nil }
-	if err := Run(baseCfg(repo), true, false, quietLog()); err != nil {
+	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
 		t.Fatal(err)
 	}
 	if swapped {
@@ -151,7 +159,7 @@ func TestClaimErrorSkipsIssueContinuesNext(t *testing.T) {
 		launched = append(launched, iss.Number)
 		return nil
 	}
-	if err := Run(baseCfg(repo), true, false, quietLog()); err != nil {
+	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
 		t.Fatal(err)
 	}
 	if len(launched) != 1 || launched[0] != 2 {
@@ -167,8 +175,61 @@ func TestRepoSlugFailureAborts(t *testing.T) {
 		t.Fatal("must not list issues if slug resolution failed")
 		return nil, nil
 	}
-	if err := Run(baseCfg(repo), true, false, quietLog()); err == nil {
+	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err == nil {
 		t.Fatal("expected startup error when slug unresolvable")
+	}
+}
+
+func TestControllerEnsuredEachCycle(t *testing.T) {
+	installSeams(t)
+	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
+	gotDir := ""
+	calls := 0
+	ensureController = func(dir string) (bool, error) { calls++; gotDir = dir; return true, nil }
+	repoSlug = func(string) (string, error) { return "owner/repo", nil }
+	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) { return nil, nil }
+	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || gotDir != "/wd" {
+		t.Fatalf("ensureController calls=%d dir=%q, want 1 /wd", calls, gotDir)
+	}
+}
+
+func TestControllerErrorDoesNotBlockPolling(t *testing.T) {
+	installSeams(t)
+	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
+	launched := false
+	ensureController = func(string) (bool, error) { return false, errFake{} }
+	repoSlug = func(string) (string, error) { return "owner/repo", nil }
+	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
+		return []model.Issue{{Number: 7}}, nil
+	}
+	hasWindow = func(string, string) (bool, error) { return false, nil }
+	swapLabel = func(string, int, string, string) error { return nil }
+	launch = func(model.RepoConfig, model.Issue, string) error { launched = true; return nil }
+	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
+		t.Fatal(err)
+	}
+	if !launched {
+		t.Fatal("controller failure must not block issue launch")
+	}
+}
+
+func TestControllerDryRunDoesNotSpawn(t *testing.T) {
+	installSeams(t)
+	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
+	ensureController = func(string) (bool, error) { t.Fatal("dry-run must not ensure/spawn"); return false, nil }
+	controllerAlive = func() bool { return false }
+	builtFor := ""
+	controllerCmd = func(dir string) ([]string, error) { builtFor = dir; return []string{"tmux", "new-session"}, nil }
+	repoSlug = func(string) (string, error) { return "owner/repo", nil }
+	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) { return nil, nil }
+	if err := Run(baseCfg(repo), "/wd", true, true, quietLog()); err != nil {
+		t.Fatal(err)
+	}
+	if builtFor != "/wd" {
+		t.Fatalf("dry-run should log spawn cmd for /wd, got %q", builtFor)
 	}
 }
 

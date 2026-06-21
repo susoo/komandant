@@ -102,7 +102,7 @@ func TestControllerSpawnCmdSessionMissing(t *testing.T) {
 		"tmux", "new-session", "-d",
 		"-s", "komandant", "-n", "komandant",
 		"-c", "/wd",
-		"claude --remote-control komandant --dangerously-skip-permissions",
+		"claude --remote-control komandant --dangerously-skip-permissions --effort max",
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v err %v", got, err)
@@ -117,7 +117,7 @@ func TestControllerSpawnCmdWindowMissing(t *testing.T) {
 		"tmux", "new-window", "-d",
 		"-t", "komandant", "-n", "komandant",
 		"-c", "/wd",
-		"claude --remote-control komandant --dangerously-skip-permissions",
+		"claude --remote-control komandant --dangerously-skip-permissions --effort max",
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v err %v", got, err)
@@ -131,7 +131,7 @@ func TestControllerSpawnCmdWindowDead(t *testing.T) {
 	want := []string{
 		"tmux", "respawn-window", "-k",
 		"-t", "komandant:komandant", "-c", "/wd",
-		"claude --remote-control komandant --dangerously-skip-permissions",
+		"claude --remote-control komandant --dangerously-skip-permissions --effort max",
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v err %v", got, err)

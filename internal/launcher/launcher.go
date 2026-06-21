@@ -65,7 +65,7 @@ func ControllerAlive() bool {
 }
 
 func controllerInner() string {
-	return fmt.Sprintf("claude --remote-control %s --dangerously-skip-permissions",
+	return fmt.Sprintf("claude --remote-control %s --dangerously-skip-permissions --effort max",
 		ControllerRCName)
 }
 

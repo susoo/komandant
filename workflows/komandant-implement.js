@@ -229,6 +229,9 @@ Do NOT commit. Report the files you changed.`,
 }
 await agent(
   `Run the full test suite for issue #${ISSUE}: \`${u.repo.testCmd}\`${u.repo.lintCmd ? ` and lint \`${u.repo.lintCmd}\`` : ''}.
+If this change is exercisable end-to-end and the project has an e2e harness
+(browser or simulator), run those e2e tests too. Skip silently if none apply or
+the change is not user-facing.
 Report pass/fail with output. Do not change code.`,
   { phase: 'Implement', label: 'integration' },
 )

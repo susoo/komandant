@@ -1,0 +1,108 @@
+package runner
+
+import (
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/susoo/komandant/internal/config"
+	"github.com/susoo/komandant/internal/github"
+	"github.com/susoo/komandant/internal/launcher"
+	"github.com/susoo/komandant/internal/model"
+	"github.com/susoo/komandant/internal/prompt"
+)
+
+// Swappable seams for testing.
+var (
+	repoSlug    = github.RepoSlug
+	listIssues  = github.ListIssues
+	swapLabel   = github.SwapLabel
+	hasWindow   = launcher.HasWindow
+	launch      = launcher.Launch
+	writePrompt = prompt.WritePromptFile
+	buildCmd    = launcher.BuildCommand
+)
+
+func Run(cfg *config.Config, once, dryRun bool, log *slog.Logger) error {
+	slugs := make(map[string]string, len(cfg.Repos))
+	for _, repo := range cfg.Repos {
+		slug, err := repoSlug(repo.Path)
+		if err != nil {
+			return err
+		}
+		slugs[repo.Path] = slug
+	}
+	for {
+		log.Info("poll cycle start", "repos", len(cfg.Repos))
+		for _, repo := range cfg.Repos {
+			processRepo(cfg, repo, slugs[repo.Path], dryRun, log)
+		}
+		if once {
+			return nil
+		}
+		time.Sleep(time.Duration(cfg.PollInterval) * time.Second)
+	}
+}
+
+func processRepo(cfg *config.Config, repo model.RepoConfig, slug string, dryRun bool, log *slog.Logger) {
+	issues, err := listIssues(repo, slug)
+	if err != nil {
+		log.Error("poll failed for repo", "path", repo.Path, "err", err)
+		return
+	}
+	log.Info("labelled issues", "slug", slug, "count", len(issues))
+	for _, issue := range issues {
+		processIssue(cfg, repo, slug, issue, dryRun, log)
+	}
+}
+
+func processIssue(cfg *config.Config, repo model.RepoConfig, slug string, issue model.Issue, dryRun bool, log *slog.Logger) {
+	name := launcher.WindowName(issue.Number)
+	labels := map[string]string{
+		"in_progress": cfg.InProgressLabel,
+		"finished":    cfg.FinishedLabel,
+		"feedback":    cfg.FeedbackLabel,
+	}
+
+	exists, err := hasWindow(repo.Session, name)
+	if err != nil {
+		log.Error("window check failed, skipping issue", "slug", slug, "issue", issue.Number, "err", err)
+		return
+	}
+	if exists {
+		log.Info("window already exists, skipping", "slug", slug, "issue", issue.Number, "window", name)
+		return
+	}
+
+	if dryRun {
+		promptFile, err := writePrompt(issue, slug, labels)
+		if err != nil {
+			log.Error("dry-run prompt render failed", "slug", slug, "issue", issue.Number, "err", err)
+			return
+		}
+		log.Info("DRY RUN",
+			"slug", slug, "issue", issue.Number,
+			"swap", repo.Label+" -> "+cfg.InProgressLabel,
+			"cmd", strings.Join(buildCmd(repo, issue, promptFile), " "))
+		return
+	}
+
+	if err := swapLabel(slug, issue.Number, repo.Label, cfg.InProgressLabel); err != nil {
+		log.Error("claim failed, skipping issue", "slug", slug, "issue", issue.Number, "err", err)
+		return
+	}
+	log.Info("claimed", "slug", slug, "issue", issue.Number, "swap", repo.Label+" -> "+cfg.InProgressLabel)
+
+	promptFile, err := writePrompt(issue, slug, labels)
+	if err == nil {
+		err = launch(repo, issue, promptFile)
+	}
+	if err != nil {
+		log.Error("launch failed, reverting claim", "slug", slug, "issue", issue.Number, "err", err)
+		if rerr := swapLabel(slug, issue.Number, cfg.InProgressLabel, repo.Label); rerr != nil {
+			log.Error("revert failed", "slug", slug, "issue", issue.Number, "err", rerr)
+		}
+		return
+	}
+	log.Info("launched worker", "slug", slug, "issue", issue.Number, "session", repo.Session, "window", name)
+}

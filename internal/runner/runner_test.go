@@ -1,0 +1,177 @@
+package runner
+
+import (
+	"io"
+	"log/slog"
+	"testing"
+
+	"github.com/susoo/komandant/internal/config"
+	"github.com/susoo/komandant/internal/model"
+)
+
+func quietLog() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func baseCfg(repo model.RepoConfig) *config.Config {
+	return &config.Config{
+		PollInterval:    60,
+		TriggerLabel:    "komandant",
+		InProgressLabel: "ip",
+		FinishedLabel:   "fin",
+		FeedbackLabel:   "fb",
+		LogFile:         "x",
+		Repos:           []model.RepoConfig{repo},
+	}
+}
+
+// installSeams swaps every seam and restores them after the test.
+func installSeams(t *testing.T) {
+	t.Helper()
+	orig := []any{repoSlug, listIssues, swapLabel, hasWindow, launch, writePrompt, buildCmd}
+	t.Cleanup(func() {
+		repoSlug = orig[0].(func(string) (string, error))
+		listIssues = orig[1].(func(model.RepoConfig, string) ([]model.Issue, error))
+		swapLabel = orig[2].(func(string, int, string, string) error)
+		hasWindow = orig[3].(func(string, string) (bool, error))
+		launch = orig[4].(func(model.RepoConfig, model.Issue, string) error)
+		writePrompt = orig[5].(func(model.Issue, string, map[string]string) (string, error))
+		buildCmd = orig[6].(func(model.RepoConfig, model.Issue, string) []string)
+	})
+	writePrompt = func(model.Issue, string, map[string]string) (string, error) { return "/tmp/p", nil }
+	buildCmd = func(model.RepoConfig, model.Issue, string) []string { return []string{"tmux", "..."} }
+}
+
+func TestHappyPathSwapsThenLaunches(t *testing.T) {
+	installSeams(t)
+	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
+	var calls []string
+	repoSlug = func(string) (string, error) { return "owner/repo", nil }
+	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
+		return []model.Issue{{Number: 7}}, nil
+	}
+	hasWindow = func(string, string) (bool, error) { return false, nil }
+	swapLabel = func(_ string, n int, rm, add string) error {
+		calls = append(calls, "swap:"+rm+">"+add)
+		return nil
+	}
+	launch = func(model.RepoConfig, model.Issue, string) error {
+		calls = append(calls, "launch")
+		return nil
+	}
+	if err := Run(baseCfg(repo), true, false, quietLog()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"swap:komandant>ip", "launch"}
+	if len(calls) != 2 || calls[0] != want[0] || calls[1] != want[1] {
+		t.Fatalf("call order = %v, want %v", calls, want)
+	}
+}
+
+func TestDryRunDoesNotSwap(t *testing.T) {
+	installSeams(t)
+	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
+	swapped := false
+	repoSlug = func(string) (string, error) { return "owner/repo", nil }
+	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
+		return []model.Issue{{Number: 7}}, nil
+	}
+	hasWindow = func(string, string) (bool, error) { return false, nil }
+	swapLabel = func(string, int, string, string) error { swapped = true; return nil }
+	launch = func(model.RepoConfig, model.Issue, string) error { swapped = true; return nil }
+	if err := Run(baseCfg(repo), true, true, quietLog()); err != nil {
+		t.Fatal(err)
+	}
+	if swapped {
+		t.Fatal("dry-run must not swap or launch")
+	}
+}
+
+func TestLaunchFailureReverts(t *testing.T) {
+	installSeams(t)
+	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
+	var calls []string
+	repoSlug = func(string) (string, error) { return "owner/repo", nil }
+	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
+		return []model.Issue{{Number: 7}}, nil
+	}
+	hasWindow = func(string, string) (bool, error) { return false, nil }
+	swapLabel = func(_ string, n int, rm, add string) error {
+		calls = append(calls, "swap:"+rm+">"+add)
+		return nil
+	}
+	launch = func(model.RepoConfig, model.Issue, string) error {
+		calls = append(calls, "launch-fail")
+		return errFake{}
+	}
+	if err := Run(baseCfg(repo), true, false, quietLog()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"swap:komandant>ip", "launch-fail", "swap:ip>komandant"}
+	if len(calls) != 3 || calls[0] != want[0] || calls[1] != want[1] || calls[2] != want[2] {
+		t.Fatalf("calls = %v, want %v", calls, want)
+	}
+}
+
+func TestExistingWindowSkips(t *testing.T) {
+	installSeams(t)
+	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
+	swapped := false
+	repoSlug = func(string) (string, error) { return "owner/repo", nil }
+	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
+		return []model.Issue{{Number: 7}}, nil
+	}
+	hasWindow = func(string, string) (bool, error) { return true, nil }
+	swapLabel = func(string, int, string, string) error { swapped = true; return nil }
+	launch = func(model.RepoConfig, model.Issue, string) error { swapped = true; return nil }
+	if err := Run(baseCfg(repo), true, false, quietLog()); err != nil {
+		t.Fatal(err)
+	}
+	if swapped {
+		t.Fatal("must skip when window already exists")
+	}
+}
+
+func TestClaimErrorSkipsIssueContinuesNext(t *testing.T) {
+	installSeams(t)
+	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
+	launched := []int{}
+	repoSlug = func(string) (string, error) { return "owner/repo", nil }
+	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
+		return []model.Issue{{Number: 1}, {Number: 2}}, nil
+	}
+	hasWindow = func(string, string) (bool, error) { return false, nil }
+	swapLabel = func(_ string, n int, rm, add string) error {
+		if n == 1 && add == "ip" {
+			return errFake{} // claim of issue 1 fails
+		}
+		return nil
+	}
+	launch = func(_ model.RepoConfig, iss model.Issue, _ string) error {
+		launched = append(launched, iss.Number)
+		return nil
+	}
+	if err := Run(baseCfg(repo), true, false, quietLog()); err != nil {
+		t.Fatal(err)
+	}
+	if len(launched) != 1 || launched[0] != 2 {
+		t.Fatalf("issue 1 claim failed; issue 2 should still launch. launched=%v", launched)
+	}
+}
+
+func TestRepoSlugFailureAborts(t *testing.T) {
+	installSeams(t)
+	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
+	repoSlug = func(string) (string, error) { return "", errFake{} }
+	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
+		t.Fatal("must not list issues if slug resolution failed")
+		return nil, nil
+	}
+	if err := Run(baseCfg(repo), true, false, quietLog()); err == nil {
+		t.Fatal("expected startup error when slug unresolvable")
+	}
+}
+
+type errFake struct{}
+
+func (errFake) Error() string { return "boom" }

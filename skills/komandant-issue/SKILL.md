@@ -46,7 +46,9 @@ Prefer command items. Every prose item is a judgment call that can go either way
 
 ## Template
 
-Title: a concise imperative summary (e.g. `Add --json flag to greet CLI`).
+Title: Conventional-Commits style — `<type>: <concise imperative summary>`
+(e.g. `feat: add --json flag to greet CLI`). Type is one of `feat`, `fix`,
+`chore`, `refactor`, `docs`, `test`, `perf`. Lowercase type, lowercase summary.
 
 Body:
 

@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
-config.toml
+config.json
 *.log
 *.egg-info/
 build/

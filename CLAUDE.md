@@ -1,0 +1,48 @@
+# komandant
+
+Go daemon that polls local git repos for GitHub issues carrying an opt-in label
+and launches autonomous Claude Code workers to fix them. Fire-and-forget: each
+picked issue gets a tmux window running `claude` on the reusable
+`komandant-implement` workflow (spec → plan → TDD → checklist → PR). GitHub
+labels are the only state — no local state file.
+
+See `README.md` for the full flow and `docs/superpowers/specs/` for design docs.
+
+## Layout
+
+- `main.go` — CLI entrypoint, flag parsing, logging.
+- `internal/config` — load/validate `config.json`.
+- `internal/github` — `gh` wrappers (list issues, atomic label swaps).
+- `internal/launcher` — opens the tmux window per issue; ensures the controller session.
+- `internal/prompt` — renders the worker seed prompt.
+- `internal/runner` — poll loop; ensures the controller each cycle; per-issue skip-and-continue.
+- `internal/model` — shared types.
+- `workflows/komandant-implement.js` — the worker's dynamic workflow.
+
+## Build / test / run
+
+```sh
+CGO_ENABLED=0 go build -o komandant .
+go test ./...
+./komandant run --config config.json --dry-run   # print actions, change nothing
+./komandant run --config config.json --once       # single scan
+./komandant run --config config.json              # poll loop
+```
+
+## Controller session
+
+A persistent `claude --remote-control` instance lives in tmux session `komandant`,
+window `komandant` (both names reserved). The runner ensures it is alive each poll
+cycle, (re)spawning if missing; failure never blocks issue polling.
+
+## Conventions
+
+- Go ≥ 1.22. Fail early and loud — no silent fallbacks or loose error catching.
+- Label swaps are atomic; on launch failure the trigger label is swapped back so
+  the issue retries next poll.
+- Each table-tested package has a `_test.go` sibling; keep them green.
+
+## External deps
+
+`gh` (authenticated), `tmux` (one running session per repo), `claude` CLI.
+Workers run `--dangerously-skip-permissions` — blast radius is the host worktree.

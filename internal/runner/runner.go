@@ -2,6 +2,7 @@ package runner
 
 import (
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -80,6 +81,7 @@ func processIssue(cfg *config.Config, repo model.RepoConfig, slug string, issue 
 			log.Error("dry-run prompt render failed", "slug", slug, "issue", issue.Number, "err", err)
 			return
 		}
+		defer os.Remove(promptFile)
 		log.Info("DRY RUN",
 			"slug", slug, "issue", issue.Number,
 			"swap", repo.Label+" -> "+cfg.InProgressLabel,
@@ -98,7 +100,7 @@ func processIssue(cfg *config.Config, repo model.RepoConfig, slug string, issue 
 		err = launch(repo, issue, promptFile)
 	}
 	if err != nil {
-		log.Error("launch failed, reverting claim", "slug", slug, "issue", issue.Number, "err", err)
+		log.Error("claim follow-up failed (prompt or launch), reverting claim", "slug", slug, "issue", issue.Number, "err", err)
 		if rerr := swapLabel(slug, issue.Number, cfg.InProgressLabel, repo.Label); rerr != nil {
 			log.Error("revert failed", "slug", slug, "issue", issue.Number, "err", rerr)
 		}

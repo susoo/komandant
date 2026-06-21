@@ -41,7 +41,7 @@ func (c *Config) validate() error {
 	if c.PollInterval <= 0 {
 		return fmt.Errorf("config: poll_interval must be a positive int, got %d", c.PollInterval)
 	}
-	for key, val := range []struct {
+	for _, val := range []struct {
 		k, v string
 	}{
 		{"trigger_label", c.TriggerLabel},
@@ -50,7 +50,6 @@ func (c *Config) validate() error {
 		{"feedback_label", c.FeedbackLabel},
 		{"log_file", c.LogFile},
 	} {
-		_ = key
 		if val.v == "" {
 			return fmt.Errorf("config: missing required key %q", val.k)
 		}

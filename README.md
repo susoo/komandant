@@ -40,7 +40,7 @@ by an agent.
 The workflow must be available globally to every worker. Run this **from the
 repository root**:
 
-    ln -sf "$PWD/komandant/workflows/komandant-implement.js" \
+    ln -sf "$PWD/workflows/komandant-implement.js" \
       ~/.claude/workflows/komandant-implement.js
 
 Requires dynamic workflows to be enabled for your account (see Claude Code's
@@ -50,18 +50,24 @@ workflows resume only within the same session.
 ## Requirements
 
 - `gh` (authenticated), `tmux` (one running session per repo), `claude` CLI.
-- Python 3.13+.
+- Go ≥ 1.22 to build.
 - Each repo must already have the `trigger_label`, `in_progress_label`,
   `finished_label`, and `feedback_label` created on GitHub (komandant does not
   create them).
 
+## Build
+
+```sh
+CGO_ENABLED=0 go build -o komandant .
+```
+
 ## Usage
 
 ```sh
-cp config.example.toml config.toml   # then edit
-python -m komandant run --dry-run    # print actions, change nothing
-python -m komandant run --once       # single scan
-python -m komandant run              # poll loop
+cp config.example.json config.json                    # then edit
+./komandant run --config config.json --dry-run        # print actions, change nothing
+./komandant run --config config.json --once           # single scan
+./komandant run --config config.json                  # poll loop
 ```
 
 Workers run with `--dangerously-skip-permissions`; blast radius is the worktree
@@ -70,5 +76,5 @@ on the host (not sandboxed).
 ## Tests
 
 ```sh
-python -m unittest discover -s tests
+go test ./...
 ```

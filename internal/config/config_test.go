@@ -77,12 +77,12 @@ func TestLoadRejects(t *testing.T) {
 	notGit := t.TempDir() // dir without .git
 	cases := map[string]string{
 		"bad poll_interval": `{"poll_interval":0,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"path":"` + repo + `","session":"s"}]}`,
-		"missing label key":  `{"poll_interval":60,"in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"path":"` + repo + `","session":"s"}]}`,
-		"empty repos":        `{"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[]}`,
-		"missing path":       `{"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"session":"s"}]}`,
-		"nonexistent path":   `{"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"path":"/no/such/dir","session":"s"}]}`,
-		"not a git repo":     `{"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"path":"` + notGit + `","session":"s"}]}`,
-		"unknown key":        `{"bogus":1,"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"path":"` + repo + `","session":"s"}]}`,
+		"missing label key": `{"poll_interval":60,"in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"path":"` + repo + `","session":"s"}]}`,
+		"empty repos":       `{"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[]}`,
+		"missing path":      `{"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"session":"s"}]}`,
+		"nonexistent path":  `{"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"path":"/no/such/dir","session":"s"}]}`,
+		"not a git repo":    `{"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"path":"` + notGit + `","session":"s"}]}`,
+		"unknown key":       `{"bogus":1,"poll_interval":60,"trigger_label":"k","in_progress_label":"ip","finished_label":"fin","feedback_label":"fb","log_file":"x","repos":[{"path":"` + repo + `","session":"s"}]}`,
 	}
 	for name, j := range cases {
 		t.Run(name, func(t *testing.T) {

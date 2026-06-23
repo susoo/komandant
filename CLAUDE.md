@@ -55,5 +55,5 @@ It runs as a cross-project orchestrator, not as a komandant developer:
 
 ## External deps
 
-`gh` (authenticated), `tmux` (one running session per repo), `claude` CLI.
+`gh` (authenticated), `tmux` (repo session auto-created if missing), `claude` CLI.
 Workers run `--dangerously-skip-permissions` — blast radius is the host worktree.

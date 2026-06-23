@@ -1,7 +1,7 @@
 # komandant
 
 Polls local git repos for GitHub issues carrying an opt-in label and, for each
-new one, opens a tmux window (in the repo's existing session) running an
+new one, opens a tmux window (in the repo's session, created if missing) running an
 autonomous Claude Code worker that fixes the issue and opens a PR.
 Fire-and-forget. Design: [`docs/superpowers/specs/2026-06-19-komandant-design.md`](docs/superpowers/specs/2026-06-19-komandant-design.md).
 
@@ -11,7 +11,8 @@ Fire-and-forget. Design: [`docs/superpowers/specs/2026-06-19-komandant-design.md
 2. For each issue, atomically swap its label: `trigger_label` -> `in_progress_label`.
    Picked issues drop the trigger label, so they vanish from the next poll —
    GitHub is the only state, no local state file.
-3. Open `tmux new-window -d` in the repo's session, named `issue-<n>`, running
+3. Open a tmux window in the repo's session (creating the session with
+   `new-session` if absent, else `new-window`), named `issue-<n>`, running
    `claude -w issue-<n> --dangerously-skip-permissions "<seed prompt>"`.
 4. If the launch fails, swap the label back so the issue retries next poll.
 
@@ -49,7 +50,7 @@ workflows resume only within the same session.
 
 ## Requirements
 
-- `gh` (authenticated), `tmux` (one running session per repo), `claude` CLI.
+- `gh` (authenticated), `tmux` (repo session auto-created if missing), `claude` CLI.
 - Go ≥ 1.22 to build.
 - Each repo must already have the `trigger_label`, `in_progress_label`,
   `finished_label`, and `feedback_label` created on GitHub (komandant does not

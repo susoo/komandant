@@ -181,9 +181,22 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// BuildCommand returns the tmux command that launches the issue worker.
+// When the repo session is absent it is created with the issue window as its
+// first window (new-session); otherwise the window is added (new-window).
+// Probing is read-only, so this is safe in dry-run.
 func BuildCommand(repo model.RepoConfig, issue model.Issue, promptFile string) []string {
 	inner := fmt.Sprintf(`claude --remote-control %s -w %s --dangerously-skip-permissions "$(cat %s)"`,
 		WorkerRCName(repo, issue.Number), WorktreeName(issue.Number), shellQuote(promptFile))
+	if !sessionExists(repo.Session) {
+		return []string{
+			"tmux", "new-session", "-d",
+			"-s", repo.Session,
+			"-n", WindowName(issue),
+			"-c", repo.Path,
+			inner,
+		}
+	}
 	return []string{
 		"tmux", "new-window", "-d",
 		"-t", repo.Session,
@@ -197,8 +210,8 @@ func Launch(repo model.RepoConfig, issue model.Issue, promptFile string) error {
 	cmd := BuildCommand(repo, issue, promptFile)
 	_, stderr, err := runCmd(cmd...)
 	if err != nil {
-		return fmt.Errorf("tmux new-window failed for issue #%d (session %q): %s",
-			issue.Number, repo.Session, strings.TrimSpace(stderr))
+		return fmt.Errorf("tmux %s failed for issue #%d (session %q): %s",
+			cmd[1], issue.Number, repo.Session, strings.TrimSpace(stderr))
 	}
 	return nil
 }

@@ -34,11 +34,28 @@ func TestWorktreeName(t *testing.T) {
 }
 
 func TestBuildCommand(t *testing.T) {
+	stub(t, "", "", nil) // has-session ok → session exists → new-window
 	repo := model.RepoConfig{Path: "/r", Session: "foo"}
 	cmd := BuildCommand(repo, model.Issue{Number: 7, Title: "fix: thing"}, "/tmp/p.txt")
 	want := []string{
 		"tmux", "new-window", "-d",
 		"-t", "foo",
+		"-n", "fix: thing (7)",
+		"-c", "/r",
+		`claude --remote-control foo-issue-7 -w issue-7 --dangerously-skip-permissions "$(cat '/tmp/p.txt')"`,
+	}
+	if !reflect.DeepEqual(cmd, want) {
+		t.Fatalf("cmd = %#v", cmd)
+	}
+}
+
+func TestBuildCommandCreatesSession(t *testing.T) {
+	stub(t, "", "", errFake{}) // has-session errors → session absent → new-session
+	repo := model.RepoConfig{Path: "/r", Session: "foo"}
+	cmd := BuildCommand(repo, model.Issue{Number: 7, Title: "fix: thing"}, "/tmp/p.txt")
+	want := []string{
+		"tmux", "new-session", "-d",
+		"-s", "foo",
 		"-n", "fix: thing (7)",
 		"-c", "/r",
 		`claude --remote-control foo-issue-7 -w issue-7 --dangerously-skip-permissions "$(cat '/tmp/p.txt')"`,

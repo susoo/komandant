@@ -39,15 +39,15 @@ func installSeams(t *testing.T) {
 		writePrompt = orig[5].(func(model.Issue, string, map[string]string) (string, error))
 		buildCmd = orig[6].(func(model.RepoConfig, model.Issue, string) []string)
 		controllerAlive = orig[7].(func() bool)
-		ensureController = orig[8].(func(string) (bool, error))
-		controllerCmd = orig[9].(func(string) ([]string, error))
+		ensureController = orig[8].(func(string, string) (bool, error))
+		controllerCmd = orig[9].(func(string, string) ([]string, error))
 	})
 	writePrompt = func(model.Issue, string, map[string]string) (string, error) { return "/tmp/p", nil }
 	buildCmd = func(model.RepoConfig, model.Issue, string) []string { return []string{"tmux", "..."} }
 	// Controller defaults: alive and a no-op ensure, so tests don't hit real tmux.
 	controllerAlive = func() bool { return true }
-	ensureController = func(string) (bool, error) { return false, nil }
-	controllerCmd = func(string) ([]string, error) { return []string{"tmux", "..."}, nil }
+	ensureController = func(string, string) (bool, error) { return false, nil }
+	controllerCmd = func(string, string) ([]string, error) { return []string{"tmux", "..."}, nil }
 }
 
 func TestHappyPathSwapsThenLaunches(t *testing.T) {
@@ -185,7 +185,7 @@ func TestControllerEnsuredEachCycle(t *testing.T) {
 	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
 	gotDir := ""
 	calls := 0
-	ensureController = func(dir string) (bool, error) { calls++; gotDir = dir; return true, nil }
+	ensureController = func(dir, _ string) (bool, error) { calls++; gotDir = dir; return true, nil }
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) { return nil, nil }
 	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
@@ -200,7 +200,7 @@ func TestControllerErrorDoesNotBlockPolling(t *testing.T) {
 	installSeams(t)
 	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
 	launched := false
-	ensureController = func(string) (bool, error) { return false, errFake{} }
+	ensureController = func(string, string) (bool, error) { return false, errFake{} }
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
 		return []model.Issue{{Number: 7}}, nil
@@ -219,10 +219,10 @@ func TestControllerErrorDoesNotBlockPolling(t *testing.T) {
 func TestControllerDryRunDoesNotSpawn(t *testing.T) {
 	installSeams(t)
 	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
-	ensureController = func(string) (bool, error) { t.Fatal("dry-run must not ensure/spawn"); return false, nil }
+	ensureController = func(string, string) (bool, error) { t.Fatal("dry-run must not ensure/spawn"); return false, nil }
 	controllerAlive = func() bool { return false }
 	builtFor := ""
-	controllerCmd = func(dir string) ([]string, error) { builtFor = dir; return []string{"tmux", "new-session"}, nil }
+	controllerCmd = func(dir, _ string) ([]string, error) { builtFor = dir; return []string{"tmux", "new-session"}, nil }
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) { return nil, nil }
 	if err := Run(baseCfg(repo), "/wd", true, true, quietLog()); err != nil {

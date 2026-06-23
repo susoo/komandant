@@ -3,8 +3,10 @@
 Go daemon that polls local git repos for GitHub issues carrying an opt-in label
 and launches autonomous Claude Code workers to fix them. Fire-and-forget: each
 picked issue gets a tmux window running `claude` on the reusable
-`komandant-implement` workflow (spec → plan → TDD → checklist → PR). GitHub
-labels are the only state — no local state file.
+`komandant-implement` workflow (spec → plan → TDD → checklist → PR). Workers
+spawn with Remote Control enabled (`--remote-control <session>-issue-<N>`) so the
+controller can address a specific worker. GitHub labels are the only state — no
+local state file.
 
 See `README.md` for the full flow and `docs/superpowers/specs/` for design docs.
 
@@ -34,6 +36,15 @@ go test ./...
 A persistent `claude --remote-control` instance lives in tmux session `komandant`,
 window `komandant` (both names reserved). The runner ensures it is alive each poll
 cycle, (re)spawning if missing; failure never blocks issue polling.
+
+It runs as a cross-project orchestrator, not as a komandant developer:
+- `--agent komandant-controller` (`.claude/agents/komandant-controller.md`) gives
+  it the orchestrator persona, replacing the default system prompt.
+- `--settings '{"claudeMdExcludes":[".../CLAUDE.md"]}'` drops *this* project's
+  CLAUDE.md (the dev rules); the user-global `~/.claude/CLAUDE.md` still loads.
+- `--append-system-prompt` injects the managed repos — GitHub slug, tmux
+  session, local path — from config (`prompt.ControllerContext`), a spawn-time
+  snapshot, so it needn't read `config.json` or re-resolve slugs each session.
 
 ## Conventions
 

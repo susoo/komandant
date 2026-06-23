@@ -36,8 +36,9 @@ func Run(cfg *config.Config, controllerDir string, once, dryRun bool, log *slog.
 		}
 		slugs[repo.Path] = slug
 	}
+	controllerCtx := prompt.ControllerContext(cfg.Repos, slugs)
 	for {
-		runController(controllerDir, dryRun, log)
+		runController(controllerDir, controllerCtx, dryRun, log)
 		log.Info("poll cycle start", "repos", len(cfg.Repos))
 		for _, repo := range cfg.Repos {
 			processRepo(cfg, repo, slugs[repo.Path], dryRun, log)
@@ -51,10 +52,10 @@ func Run(cfg *config.Config, controllerDir string, once, dryRun bool, log *slog.
 
 // runController keeps the remote-control controller claude alive. A failure is
 // logged but never blocks issue polling — the controller is auxiliary.
-func runController(workdir string, dryRun bool, log *slog.Logger) {
+func runController(workdir, appendPrompt string, dryRun bool, log *slog.Logger) {
 	if dryRun {
 		if !controllerAlive() {
-			cmd, err := controllerCmd(workdir)
+			cmd, err := controllerCmd(workdir, appendPrompt)
 			if err != nil {
 				log.Error("controller dry-run probe failed", "err", err)
 				return
@@ -63,7 +64,7 @@ func runController(workdir string, dryRun bool, log *slog.Logger) {
 		}
 		return
 	}
-	spawned, err := ensureController(workdir)
+	spawned, err := ensureController(workdir, appendPrompt)
 	if err != nil {
 		log.Error("controller ensure failed", "err", err)
 		return

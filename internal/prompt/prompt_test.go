@@ -26,6 +26,23 @@ func TestRenderContainsArgsAndHeader(t *testing.T) {
 	}
 }
 
+func TestControllerContext(t *testing.T) {
+	if got := ControllerContext(nil, nil); got != "" {
+		t.Fatalf("empty repos: want \"\", got %q", got)
+	}
+	repos := []model.RepoConfig{
+		{Path: "/a", Session: "coach"},
+		{Path: "/b", Session: "er"},
+	}
+	slugs := map[string]string{"/a": "o/coach", "/b": "o/er"}
+	want := "Managed repos (komandant config):\n" +
+		"- o/coach — session \"coach\" — /a\n" +
+		"- o/er — session \"er\" — /b"
+	if got := ControllerContext(repos, slugs); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestWritePromptFile(t *testing.T) {
 	p, err := WritePromptFile(model.Issue{Number: 7}, "owner/repo", labels())
 	if err != nil {

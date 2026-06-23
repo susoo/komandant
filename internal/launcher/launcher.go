@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/susoo/komandant/internal/model"
@@ -24,6 +25,9 @@ const (
 	ControllerSession = "komandant"
 	ControllerWindow  = "komandant"
 	ControllerRCName  = "komandant"
+	// ControllerAgentName is the project agent (.claude/agents/<name>.md) whose
+	// body becomes the controller's system prompt, replacing the default.
+	ControllerAgentName = "komandant-controller"
 )
 
 var loginShells = map[string]bool{
@@ -42,6 +46,13 @@ func WindowName(issue model.Issue) string {
 // the (spaced, punctuated) window display name.
 func WorktreeName(number int) string {
 	return fmt.Sprintf("issue-%d", number)
+}
+
+// WorkerRCName is the worker's Remote Control channel, globally unique across
+// repos so the controller can address a specific worker. Issue numbers repeat
+// across repos, so it is prefixed with the repo's tmux session.
+func WorkerRCName(repo model.RepoConfig, number int) string {
+	return fmt.Sprintf("%s-issue-%d", repo.Session, number)
 }
 
 // ControllerAlive reports whether a claude is running in the controller window.
@@ -64,9 +75,19 @@ func ControllerAlive() bool {
 	return !loginShells[fields[0]]
 }
 
-func controllerInner() string {
-	return fmt.Sprintf("claude --remote-control %s --dangerously-skip-permissions --effort max",
-		ControllerRCName)
+// controllerInner builds the claude command for the controller window.
+//   - --agent gives it the orchestrator persona (replaces the default prompt).
+//   - --settings claudeMdExcludes drops only workdir's CLAUDE.md (the project
+//     dev rules); the user-global ~/.claude/CLAUDE.md still loads.
+//   - --append-system-prompt injects the managed-repos block when non-empty.
+func controllerInner(workdir, appendPrompt string) string {
+	excludes := fmt.Sprintf(`{"claudeMdExcludes":[%q]}`, filepath.Join(workdir, "CLAUDE.md"))
+	inner := fmt.Sprintf("claude --remote-control %s --dangerously-skip-permissions --effort max --agent %s --settings %s",
+		ControllerRCName, ControllerAgentName, shellQuote(excludes))
+	if appendPrompt != "" {
+		inner += " --append-system-prompt " + shellQuote(appendPrompt)
+	}
+	return inner
 }
 
 // sessionExists reports whether the named tmux session is present. A non-nil
@@ -84,8 +105,8 @@ func sessionExists(name string) bool {
 //   - window present (dead) → respawn-window, replacing the dead shell
 //
 // Probing is read-only, so this is also safe to call in dry-run.
-func ControllerSpawnCmd(workdir string) ([]string, error) {
-	inner := controllerInner()
+func ControllerSpawnCmd(workdir, appendPrompt string) ([]string, error) {
+	inner := controllerInner(workdir, appendPrompt)
 	target := ControllerSession + ":" + ControllerWindow
 	if !sessionExists(ControllerSession) {
 		return []string{
@@ -113,8 +134,8 @@ func ControllerSpawnCmd(workdir string) ([]string, error) {
 
 // SpawnController creates the controller window only where it is missing or
 // dead, never tearing down an existing session or live window.
-func SpawnController(workdir string) error {
-	cmd, err := ControllerSpawnCmd(workdir)
+func SpawnController(workdir, appendPrompt string) error {
+	cmd, err := ControllerSpawnCmd(workdir, appendPrompt)
 	if err != nil {
 		return err
 	}
@@ -128,11 +149,11 @@ func SpawnController(workdir string) error {
 
 // EnsureController spawns the controller if it is not already alive.
 // It returns true when a spawn happened.
-func EnsureController(workdir string) (bool, error) {
+func EnsureController(workdir, appendPrompt string) (bool, error) {
 	if ControllerAlive() {
 		return false, nil
 	}
-	if err := SpawnController(workdir); err != nil {
+	if err := SpawnController(workdir, appendPrompt); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -161,8 +182,8 @@ func shellQuote(s string) string {
 }
 
 func BuildCommand(repo model.RepoConfig, issue model.Issue, promptFile string) []string {
-	inner := fmt.Sprintf(`claude -w %s --dangerously-skip-permissions "$(cat %s)"`,
-		WorktreeName(issue.Number), shellQuote(promptFile))
+	inner := fmt.Sprintf(`claude --remote-control %s -w %s --dangerously-skip-permissions "$(cat %s)"`,
+		WorkerRCName(repo, issue.Number), WorktreeName(issue.Number), shellQuote(promptFile))
 	return []string{
 		"tmux", "new-window", "-d",
 		"-t", repo.Session,

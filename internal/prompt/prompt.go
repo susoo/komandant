@@ -3,6 +3,7 @@ package prompt
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/susoo/komandant/internal/model"
 )
@@ -21,6 +22,22 @@ func Render(issue model.Issue, slug string, labels map[string]string) string {
 	return fmt.Sprintf(tmpl,
 		issue.Number, slug, labels["in_progress"], labels["finished"], labels["feedback"],
 		issue.Number, slug)
+}
+
+// ControllerContext renders the managed repos injected into the controller's
+// prompt at spawn — GitHub slug, tmux session, and local path per repo — so it
+// needn't read config.json or re-resolve slugs each session. Returns "" for no
+// repos (the caller then omits --append-system-prompt).
+func ControllerContext(repos []model.RepoConfig, slugs map[string]string) string {
+	if len(repos) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Managed repos (komandant config):\n")
+	for _, r := range repos {
+		fmt.Fprintf(&b, "- %s — session %q — %s\n", slugs[r.Path], r.Session, r.Path)
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func WritePromptFile(issue model.Issue, slug string, labels map[string]string) (string, error) {

@@ -11,9 +11,11 @@ Fire-and-forget. Design: [`docs/superpowers/specs/2026-06-19-komandant-design.md
 2. For each issue, atomically swap its label: `trigger_label` -> `in_progress_label`.
    Picked issues drop the trigger label, so they vanish from the next poll —
    GitHub is the only state, no local state file.
-3. Open a tmux window in the repo's session (creating the session with
-   `new-session` if absent, else `new-window`), named `issue-<n>`, running
-   `claude -w issue-<n> --dangerously-skip-permissions "<seed prompt>"`.
+3. Derive a branch name from the issue's conventional-commit title, suffixed
+   with the issue number for uniqueness (`fix: blabla bla`, issue 43 ->
+   `fix/blabla-bla-43`). Open a tmux window in the repo's session (creating the
+   session with `new-session` if absent, else `new-window`), named after that
+   branch, running `claude -w <branch> --dangerously-skip-permissions "<seed prompt>"`.
 4. If the launch fails, swap the label back so the issue retries next poll.
 
 ## Worker workflow
@@ -52,9 +54,8 @@ workflows resume only within the same session.
 
 - `gh` (authenticated), `tmux` (repo session auto-created if missing), `claude` CLI.
 - Go ≥ 1.22 to build.
-- Each repo must already have the `trigger_label`, `in_progress_label`,
-  `finished_label`, and `feedback_label` created on GitHub (komandant does not
-  create them).
+- The `trigger_label`, `in_progress_label`, `finished_label`, and
+  `feedback_label` are created on GitHub per repo at startup if missing.
 
 ## Build
 

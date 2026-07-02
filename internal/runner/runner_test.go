@@ -36,9 +36,9 @@ func installSeams(t *testing.T) {
 		listIssues = orig[1].(func(model.RepoConfig, string) ([]model.Issue, error))
 		swapLabel = orig[2].(func(string, int, string, string) error)
 		hasWindow = orig[3].(func(string, string) (bool, error))
-		launch = orig[4].(func(model.RepoConfig, model.Issue, string) error)
+		launch = orig[4].(func(model.RepoConfig, model.Issue, string, string) error)
 		writePrompt = orig[5].(func(model.Issue, string, map[string]string) (string, error))
-		buildCmd = orig[6].(func(model.RepoConfig, model.Issue, string) []string)
+		buildCmd = orig[6].(func(model.RepoConfig, model.Issue, string, string) []string)
 		controllerAlive = orig[7].(func() bool)
 		ensureController = orig[8].(func(string, string) (bool, error))
 		controllerCmd = orig[9].(func(string, string) ([]string, error))
@@ -46,7 +46,7 @@ func installSeams(t *testing.T) {
 		createLabel = orig[11].(func(string, string) error)
 	})
 	writePrompt = func(model.Issue, string, map[string]string) (string, error) { return "/tmp/p", nil }
-	buildCmd = func(model.RepoConfig, model.Issue, string) []string { return []string{"tmux", "..."} }
+	buildCmd = func(model.RepoConfig, model.Issue, string, string) []string { return []string{"tmux", "..."} }
 	// Controller defaults: alive and a no-op ensure, so tests don't hit real tmux.
 	controllerAlive = func() bool { return true }
 	ensureController = func(string, string) (bool, error) { return false, nil }
@@ -64,14 +64,14 @@ func TestHappyPathSwapsThenLaunches(t *testing.T) {
 	var calls []string
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
-		return []model.Issue{{Number: 7}}, nil
+		return []model.Issue{{Number: 7, Title: "fix: thing"}}, nil
 	}
 	hasWindow = func(string, string) (bool, error) { return false, nil }
 	swapLabel = func(_ string, n int, rm, add string) error {
 		calls = append(calls, "swap:"+rm+">"+add)
 		return nil
 	}
-	launch = func(model.RepoConfig, model.Issue, string) error {
+	launch = func(model.RepoConfig, model.Issue, string, string) error {
 		calls = append(calls, "launch")
 		return nil
 	}
@@ -90,11 +90,11 @@ func TestDryRunDoesNotSwap(t *testing.T) {
 	swapped := false
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
-		return []model.Issue{{Number: 7}}, nil
+		return []model.Issue{{Number: 7, Title: "fix: thing"}}, nil
 	}
 	hasWindow = func(string, string) (bool, error) { return false, nil }
 	swapLabel = func(string, int, string, string) error { swapped = true; return nil }
-	launch = func(model.RepoConfig, model.Issue, string) error { swapped = true; return nil }
+	launch = func(model.RepoConfig, model.Issue, string, string) error { swapped = true; return nil }
 	if err := Run(baseCfg(repo), "/wd", true, true, quietLog()); err != nil {
 		t.Fatal(err)
 	}
@@ -109,14 +109,14 @@ func TestLaunchFailureReverts(t *testing.T) {
 	var calls []string
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
-		return []model.Issue{{Number: 7}}, nil
+		return []model.Issue{{Number: 7, Title: "fix: thing"}}, nil
 	}
 	hasWindow = func(string, string) (bool, error) { return false, nil }
 	swapLabel = func(_ string, n int, rm, add string) error {
 		calls = append(calls, "swap:"+rm+">"+add)
 		return nil
 	}
-	launch = func(model.RepoConfig, model.Issue, string) error {
+	launch = func(model.RepoConfig, model.Issue, string, string) error {
 		calls = append(calls, "launch-fail")
 		return errFake{}
 	}
@@ -135,11 +135,11 @@ func TestExistingWindowSkips(t *testing.T) {
 	swapped := false
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
-		return []model.Issue{{Number: 7}}, nil
+		return []model.Issue{{Number: 7, Title: "fix: thing"}}, nil
 	}
 	hasWindow = func(string, string) (bool, error) { return true, nil }
 	swapLabel = func(string, int, string, string) error { swapped = true; return nil }
-	launch = func(model.RepoConfig, model.Issue, string) error { swapped = true; return nil }
+	launch = func(model.RepoConfig, model.Issue, string, string) error { swapped = true; return nil }
 	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestClaimErrorSkipsIssueContinuesNext(t *testing.T) {
 	launched := []int{}
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
-		return []model.Issue{{Number: 1}, {Number: 2}}, nil
+		return []model.Issue{{Number: 1, Title: "fix: one"}, {Number: 2, Title: "fix: two"}}, nil
 	}
 	hasWindow = func(string, string) (bool, error) { return false, nil }
 	swapLabel = func(_ string, n int, rm, add string) error {
@@ -163,7 +163,7 @@ func TestClaimErrorSkipsIssueContinuesNext(t *testing.T) {
 		}
 		return nil
 	}
-	launch = func(_ model.RepoConfig, iss model.Issue, _ string) error {
+	launch = func(_ model.RepoConfig, iss model.Issue, _ string, _ string) error {
 		launched = append(launched, iss.Number)
 		return nil
 	}
@@ -211,11 +211,11 @@ func TestControllerErrorDoesNotBlockPolling(t *testing.T) {
 	ensureController = func(string, string) (bool, error) { return false, errFake{} }
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	listIssues = func(model.RepoConfig, string) ([]model.Issue, error) {
-		return []model.Issue{{Number: 7}}, nil
+		return []model.Issue{{Number: 7, Title: "fix: thing"}}, nil
 	}
 	hasWindow = func(string, string) (bool, error) { return false, nil }
 	swapLabel = func(string, int, string, string) error { return nil }
-	launch = func(model.RepoConfig, model.Issue, string) error { launched = true; return nil }
+	launch = func(model.RepoConfig, model.Issue, string, string) error { launched = true; return nil }
 	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
 		t.Fatal(err)
 	}

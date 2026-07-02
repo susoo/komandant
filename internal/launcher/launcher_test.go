@@ -20,29 +20,39 @@ func stub(t *testing.T, stdout, stderr string, err error) *[]string {
 	return &got
 }
 
-func TestWindowName(t *testing.T) {
-	got := WindowName(model.Issue{Number: 43, Title: "fix: blabla bla"})
-	if got != "fix: blabla bla (43)" {
-		t.Fatalf("got %q", got)
+func TestBranchName(t *testing.T) {
+	cases := []struct{ title, want string }{
+		{"fix: blabla bla", "fix/blabla-bla-43"},
+		{"feat: Add OAuth login!", "feat/add-oauth-login-43"},
+		{"chore(deps)!: bump  go   modules", "chore/bump-go-modules-43"},
+	}
+	for _, c := range cases {
+		got, err := BranchName(model.Issue{Number: 43, Title: c.title})
+		if err != nil || got != c.want {
+			t.Fatalf("BranchName(%q) = %q, %v; want %q", c.title, got, err, c.want)
+		}
 	}
 }
 
-func TestWorktreeName(t *testing.T) {
-	if WorktreeName(42) != "issue-42" {
-		t.Fatalf("got %q", WorktreeName(42))
+func TestBranchNameRejectsNonConventional(t *testing.T) {
+	if _, err := BranchName(model.Issue{Number: 1, Title: "blabla bla"}); err == nil {
+		t.Fatal("want error for title without \"type:\" prefix")
+	}
+	if _, err := BranchName(model.Issue{Number: 2, Title: "fix: !!!"}); err == nil {
+		t.Fatal("want error for empty slug")
 	}
 }
 
 func TestBuildCommand(t *testing.T) {
 	stub(t, "", "", nil) // has-session ok → session exists → new-window
 	repo := model.RepoConfig{Path: "/r", Session: "foo"}
-	cmd := BuildCommand(repo, model.Issue{Number: 7, Title: "fix: thing"}, "/tmp/p.txt")
+	cmd := BuildCommand(repo, model.Issue{Number: 7, Title: "fix: thing"}, "fix/thing", "/tmp/p.txt")
 	want := []string{
 		"tmux", "new-window", "-d",
 		"-t", "foo",
-		"-n", "fix: thing (7)",
+		"-n", "fix/thing",
 		"-c", "/r",
-		`claude --remote-control foo-issue-7 -w issue-7 --dangerously-skip-permissions "$(cat '/tmp/p.txt')"`,
+		`claude --remote-control foo-issue-7 -w fix/thing --dangerously-skip-permissions "$(cat '/tmp/p.txt')"`,
 	}
 	if !reflect.DeepEqual(cmd, want) {
 		t.Fatalf("cmd = %#v", cmd)
@@ -52,13 +62,13 @@ func TestBuildCommand(t *testing.T) {
 func TestBuildCommandCreatesSession(t *testing.T) {
 	stub(t, "", "", errFake{}) // has-session errors → session absent → new-session
 	repo := model.RepoConfig{Path: "/r", Session: "foo"}
-	cmd := BuildCommand(repo, model.Issue{Number: 7, Title: "fix: thing"}, "/tmp/p.txt")
+	cmd := BuildCommand(repo, model.Issue{Number: 7, Title: "fix: thing"}, "fix/thing", "/tmp/p.txt")
 	want := []string{
 		"tmux", "new-session", "-d",
 		"-s", "foo",
-		"-n", "fix: thing (7)",
+		"-n", "fix/thing",
 		"-c", "/r",
-		`claude --remote-control foo-issue-7 -w issue-7 --dangerously-skip-permissions "$(cat '/tmp/p.txt')"`,
+		`claude --remote-control foo-issue-7 -w fix/thing --dangerously-skip-permissions "$(cat '/tmp/p.txt')"`,
 	}
 	if !reflect.DeepEqual(cmd, want) {
 		t.Fatalf("cmd = %#v", cmd)
@@ -89,7 +99,7 @@ func TestHasWindowSessionMissing(t *testing.T) {
 
 func TestLaunchError(t *testing.T) {
 	stub(t, "", "cannot find session", errFake{})
-	if err := Launch(model.RepoConfig{Session: "foo"}, model.Issue{Number: 7}, "/tmp/p"); err == nil {
+	if err := Launch(model.RepoConfig{Session: "foo"}, model.Issue{Number: 7}, "fix/thing", "/tmp/p"); err == nil {
 		t.Fatal("expected launch error")
 	}
 }

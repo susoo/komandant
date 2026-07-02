@@ -119,20 +119,24 @@ func processRepo(cfg *config.Config, repo model.RepoConfig, slug string, dryRun 
 }
 
 func processIssue(cfg *config.Config, repo model.RepoConfig, slug string, issue model.Issue, dryRun bool, log *slog.Logger) {
-	name := launcher.WindowName(issue)
+	branch, err := launcher.BranchName(issue)
+	if err != nil {
+		log.Error("branch derivation failed, skipping issue", "slug", slug, "issue", issue.Number, "err", err)
+		return
+	}
 	labels := map[string]string{
 		"in_progress": cfg.InProgressLabel,
 		"finished":    cfg.FinishedLabel,
 		"feedback":    cfg.FeedbackLabel,
 	}
 
-	exists, err := hasWindow(repo.Session, name)
+	exists, err := hasWindow(repo.Session, branch)
 	if err != nil {
 		log.Error("window check failed, skipping issue", "slug", slug, "issue", issue.Number, "err", err)
 		return
 	}
 	if exists {
-		log.Info("window already exists, skipping", "slug", slug, "issue", issue.Number, "window", name)
+		log.Info("window already exists, skipping", "slug", slug, "issue", issue.Number, "window", branch)
 		return
 	}
 
@@ -146,7 +150,7 @@ func processIssue(cfg *config.Config, repo model.RepoConfig, slug string, issue 
 		log.Info("DRY RUN",
 			"slug", slug, "issue", issue.Number,
 			"swap", repo.Label+" -> "+cfg.InProgressLabel,
-			"cmd", strings.Join(buildCmd(repo, issue, promptFile), " "))
+			"cmd", strings.Join(buildCmd(repo, issue, branch, promptFile), " "))
 		return
 	}
 
@@ -158,7 +162,7 @@ func processIssue(cfg *config.Config, repo model.RepoConfig, slug string, issue 
 
 	promptFile, err := writePrompt(issue, slug, labels)
 	if err == nil {
-		err = launch(repo, issue, promptFile)
+		err = launch(repo, issue, branch, promptFile)
 	}
 	if err != nil {
 		log.Error("claim follow-up failed (prompt or launch), reverting claim", "slug", slug, "issue", issue.Number, "err", err)
@@ -167,5 +171,5 @@ func processIssue(cfg *config.Config, repo model.RepoConfig, slug string, issue 
 		}
 		return
 	}
-	log.Info("launched worker", "slug", slug, "issue", issue.Number, "session", repo.Session, "window", name)
+	log.Info("launched worker", "slug", slug, "issue", issue.Number, "session", repo.Session, "window", branch)
 }

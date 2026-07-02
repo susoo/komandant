@@ -35,17 +35,56 @@ var loginShells = map[string]bool{
 	"dash": true, "ksh": true, "tcsh": true, "csh": true,
 }
 
-// WindowName is the tmux window's display name: the issue's conventional-commit
-// title with its number appended, e.g. "fix: blabla bla (43)".
-func WindowName(issue model.Issue) string {
-	return fmt.Sprintf("%s (%d)", issue.Title, issue.Number)
+// BranchName is the git worktree/branch name passed to `claude -w` and, matching
+// wtn's convention, the tmux window name too (one identifier for both). It is
+// derived from the issue's conventional-commit title "<type>: <desc>" ->
+// "<type>/<slug>-<number>", e.g. "fix: blabla bla" (issue 43) -> "fix/blabla-bla-43".
+// A "(scope)" or "!" on the type is dropped.
+//
+// The trailing issue number keeps every branch unique even when two titles
+// slugify identically, so the second issue is never silently skipped as an
+// existing window and the hasWindow check stays a per-issue idempotency guard.
+//
+// A title not in conventional-commit form is an error: komandant fails loud
+// rather than guess a branch.
+func BranchName(issue model.Issue) (string, error) {
+	typPart, desc, ok := strings.Cut(issue.Title, ":")
+	if !ok {
+		return "", fmt.Errorf("issue #%d title %q is not conventional-commit form (no %q prefix)", issue.Number, issue.Title, "type:")
+	}
+	typ, slug := slugify(commitType(typPart)), slugify(desc)
+	if typ == "" || slug == "" {
+		return "", fmt.Errorf("issue #%d title %q yields empty branch (type=%q slug=%q)", issue.Number, issue.Title, typ, slug)
+	}
+	return fmt.Sprintf("%s/%s-%d", typ, slug, issue.Number), nil
 }
 
-// WorktreeName is the git worktree/branch name passed to `claude -w`. It must be
-// filesystem- and ref-safe, so it stays the plain "issue-N" form regardless of
-// the (spaced, punctuated) window display name.
-func WorktreeName(number int) string {
-	return fmt.Sprintf("issue-%d", number)
+// commitType strips a conventional-commit "(scope)" and "!" from the pre-colon
+// part: "feat(api)!" -> "feat".
+func commitType(s string) string {
+	if i := strings.IndexAny(s, "(!"); i >= 0 {
+		s = s[:i]
+	}
+	return s
+}
+
+// slugify lowercases s and collapses each run of non-alphanumeric characters to a
+// single hyphen, dropping leading/trailing ones: "Add OAuth login!" -> "add-oauth-login".
+func slugify(s string) string {
+	var b strings.Builder
+	sep := false // a separator is pending before the next alphanumeric
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			if sep && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			b.WriteRune(r)
+			sep = false
+			continue
+		}
+		sep = true
+	}
+	return b.String()
 }
 
 // WorkerRCName is the worker's Remote Control channel, globally unique across
@@ -172,8 +211,7 @@ func HasWindow(session, name string) (bool, error) {
 		return false, fmt.Errorf("tmux list-windows failed for session %q: %s",
 			session, strings.TrimSpace(stderr))
 	}
-	// Split on newlines, not whitespace: window names carry spaces (e.g.
-	// "fix: blabla bla (43)"), so strings.Fields would shred them into tokens.
+	// tmux prints one window name per line; compare whole lines.
 	for _, line := range strings.Split(out, "\n") {
 		if strings.TrimSpace(line) == name {
 			return true, nil
@@ -192,14 +230,14 @@ func shellQuote(s string) string {
 // When the repo session is absent it is created with the issue window as its
 // first window (new-session); otherwise the window is added (new-window).
 // Probing is read-only, so this is safe in dry-run.
-func BuildCommand(repo model.RepoConfig, issue model.Issue, promptFile string) []string {
+func BuildCommand(repo model.RepoConfig, issue model.Issue, branch, promptFile string) []string {
 	inner := fmt.Sprintf(`claude --remote-control %s -w %s --dangerously-skip-permissions "$(cat %s)"`,
-		WorkerRCName(repo, issue.Number), WorktreeName(issue.Number), shellQuote(promptFile))
+		WorkerRCName(repo, issue.Number), branch, shellQuote(promptFile))
 	if !sessionExists(repo.Session) {
 		return []string{
 			"tmux", "new-session", "-d",
 			"-s", repo.Session,
-			"-n", WindowName(issue),
+			"-n", branch,
 			"-c", repo.Path,
 			inner,
 		}
@@ -207,14 +245,14 @@ func BuildCommand(repo model.RepoConfig, issue model.Issue, promptFile string) [
 	return []string{
 		"tmux", "new-window", "-d",
 		"-t", repo.Session,
-		"-n", WindowName(issue),
+		"-n", branch,
 		"-c", repo.Path,
 		inner,
 	}
 }
 
-func Launch(repo model.RepoConfig, issue model.Issue, promptFile string) error {
-	cmd := BuildCommand(repo, issue, promptFile)
+func Launch(repo model.RepoConfig, issue model.Issue, branch, promptFile string) error {
+	cmd := BuildCommand(repo, issue, branch, promptFile)
 	_, stderr, err := runCmd(cmd...)
 	if err != nil {
 		return fmt.Errorf("tmux %s failed for issue #%d (session %q): %s",

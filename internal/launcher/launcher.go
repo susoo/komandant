@@ -159,7 +159,14 @@ func EnsureController(workdir, appendPrompt string) (bool, error) {
 	return true, nil
 }
 
+// HasWindow reports whether the session has a window named name. An absent
+// session means no such window (false, nil) — BuildCommand then creates the
+// session on launch; a genuine list-windows failure on an existing session
+// still surfaces loudly.
 func HasWindow(session, name string) (bool, error) {
+	if !sessionExists(session) {
+		return false, nil
+	}
 	out, stderr, err := runCmd("tmux", "list-windows", "-t", session, "-F", "#{window_name}")
 	if err != nil {
 		return false, fmt.Errorf("tmux list-windows failed for session %q: %s",

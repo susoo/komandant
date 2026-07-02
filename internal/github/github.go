@@ -60,6 +60,33 @@ func ListIssues(repo model.RepoConfig, slug string) ([]model.Issue, error) {
 	return issues, nil
 }
 
+// ExistingLabels returns the set of label names defined in the repo.
+func ExistingLabels(slug string) (map[string]bool, error) {
+	out, err := run("", "gh", "label", "list",
+		"-R", slug,
+		"--limit", "999",
+		"--json", "name",
+		"-q", ".[].name",
+	)
+	if err != nil {
+		return nil, err
+	}
+	set := make(map[string]bool)
+	for _, line := range strings.Split(out, "\n") {
+		if name := strings.TrimSpace(line); name != "" {
+			set[name] = true
+		}
+	}
+	return set, nil
+}
+
+// CreateLabel creates a label in the repo. It errors if the label already
+// exists, so callers should only create labels known to be missing.
+func CreateLabel(slug, name string) error {
+	_, err := run("", "gh", "label", "create", name, "-R", slug)
+	return err
+}
+
 func SwapLabel(slug string, number int, remove, add string) error {
 	_, err := run("", "gh", "issue", "edit", fmt.Sprint(number),
 		"-R", slug,

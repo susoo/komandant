@@ -71,6 +71,34 @@ func TestSwapLabelArgv(t *testing.T) {
 	}
 }
 
+func TestExistingLabelsArgvAndParse(t *testing.T) {
+	got := stub(t, "bug\nkomandant\n  \nkomandant-finished\n", "", nil)
+	set, err := ExistingLabels("owner/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"bug": true, "komandant": true, "komandant-finished": true}
+	if !reflect.DeepEqual(set, want) {
+		t.Fatalf("set = %v, want %v", set, want)
+	}
+	wantArgv := []string{"gh", "label", "list", "-R", "owner/repo",
+		"--limit", "999", "--json", "name", "-q", ".[].name"}
+	if !reflect.DeepEqual(*got, wantArgv) {
+		t.Fatalf("argv = %v", *got)
+	}
+}
+
+func TestCreateLabelArgv(t *testing.T) {
+	got := stub(t, "", "", nil)
+	if err := CreateLabel("owner/repo", "komandant"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"gh", "label", "create", "komandant", "-R", "owner/repo"}
+	if !reflect.DeepEqual(*got, want) {
+		t.Fatalf("argv = %v", *got)
+	}
+}
+
 func TestNonZeroExitErrors(t *testing.T) {
 	stub(t, "", "boom", errFake{})
 	if _, err := RepoSlug("/p"); err == nil {

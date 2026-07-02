@@ -78,10 +78,12 @@ func TestHasWindowTrueFalse(t *testing.T) {
 	}
 }
 
-func TestHasWindowSessionMissingErrors(t *testing.T) {
+func TestHasWindowSessionMissing(t *testing.T) {
+	// has-session errors → session absent → no window, no error (launch creates it).
 	stub(t, "", "no server running", errFake{})
-	if _, err := HasWindow("ghost", "issue-7"); err == nil {
-		t.Fatal("expected error when session missing")
+	ok, err := HasWindow("ghost", "issue-7")
+	if err != nil || ok {
+		t.Fatalf("want false,nil got %v,%v", ok, err)
 	}
 }
 

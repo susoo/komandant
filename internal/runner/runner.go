@@ -18,6 +18,8 @@ var (
 	repoSlug         = github.RepoSlug
 	listIssues       = github.ListIssues
 	swapLabel        = github.SwapLabel
+	existingLabels   = github.ExistingLabels
+	createLabel      = github.CreateLabel
 	hasWindow        = launcher.HasWindow
 	launch           = launcher.Launch
 	writePrompt      = prompt.WritePromptFile
@@ -35,6 +37,9 @@ func Run(cfg *config.Config, controllerDir string, once, dryRun bool, log *slog.
 			return err
 		}
 		slugs[repo.Path] = slug
+		if err := ensureLabels(cfg, repo, slug, dryRun, log); err != nil {
+			return err
+		}
 	}
 	controllerCtx := prompt.ControllerContext(cfg.Repos, slugs)
 	for {
@@ -48,6 +53,33 @@ func Run(cfg *config.Config, controllerDir string, once, dryRun bool, log *slog.
 		}
 		time.Sleep(time.Duration(cfg.PollInterval) * time.Second)
 	}
+}
+
+// ensureLabels creates any of the repo's four workflow labels (trigger,
+// in_progress, finished, feedback) that are missing on GitHub. Run once at
+// startup. In dry-run it only logs what it would create.
+func ensureLabels(cfg *config.Config, repo model.RepoConfig, slug string, dryRun bool, log *slog.Logger) error {
+	existing, err := existingLabels(slug)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, name := range []string{repo.Label, cfg.InProgressLabel, cfg.FinishedLabel, cfg.FeedbackLabel} {
+		if seen[name] || existing[name] {
+			seen[name] = true
+			continue
+		}
+		seen[name] = true
+		if dryRun {
+			log.Info("DRY RUN would create label", "slug", slug, "label", name)
+			continue
+		}
+		if err := createLabel(slug, name); err != nil {
+			return err
+		}
+		log.Info("created label", "slug", slug, "label", name)
+	}
+	return nil
 }
 
 // runController keeps the remote-control controller claude alive. A failure is

@@ -11,13 +11,23 @@ import (
 )
 
 type Config struct {
-	PollInterval    int                `json:"poll_interval"`
-	TriggerLabel    string             `json:"trigger_label"`
-	InProgressLabel string             `json:"in_progress_label"`
-	FinishedLabel   string             `json:"finished_label"`
-	FeedbackLabel   string             `json:"feedback_label"`
-	LogFile         string             `json:"log_file"`
-	Repos           []model.RepoConfig `json:"repos"`
+	PollInterval           int                `json:"poll_interval"`
+	TriggerLabel           string             `json:"trigger_label"`
+	InProgressLabel        string             `json:"in_progress_label"`
+	InReviewLabel          string             `json:"in_review_label"`
+	FinishedLabel          string             `json:"finished_label"`
+	FeedbackLabel          string             `json:"feedback_label"`
+	LogFile                string             `json:"log_file"`
+	BabysitMaxRounds       int                `json:"babysit_max_rounds"`
+	BabysitCooldownMinutes int                `json:"babysit_cooldown_minutes"`
+	AuditDocs              bool               `json:"audit_docs"`
+	ControllerEffort       string             `json:"controller_effort"`
+	ControllerModel        string             `json:"controller_model"`
+	WorkerEffort           string             `json:"worker_effort"`
+	WorkerModel            string             `json:"worker_model"`
+	BabysitEffort          string             `json:"babysit_effort"`
+	BabysitModel           string             `json:"babysit_model"`
+	Repos                  []model.RepoConfig `json:"repos"`
 }
 
 func Load(path string) (*Config, error) {
@@ -41,11 +51,18 @@ func (c *Config) validate() error {
 	if c.PollInterval <= 0 {
 		return fmt.Errorf("config: poll_interval must be a positive int, got %d", c.PollInterval)
 	}
+	if c.BabysitMaxRounds <= 0 {
+		return fmt.Errorf("config: babysit_max_rounds must be a positive int, got %d", c.BabysitMaxRounds)
+	}
+	if c.BabysitCooldownMinutes <= 0 {
+		return fmt.Errorf("config: babysit_cooldown_minutes must be a positive int, got %d", c.BabysitCooldownMinutes)
+	}
 	for _, val := range []struct {
 		k, v string
 	}{
 		{"trigger_label", c.TriggerLabel},
 		{"in_progress_label", c.InProgressLabel},
+		{"in_review_label", c.InReviewLabel},
 		{"finished_label", c.FinishedLabel},
 		{"feedback_label", c.FeedbackLabel},
 		{"log_file", c.LogFile},
@@ -64,6 +81,9 @@ func (c *Config) validate() error {
 		}
 		if r.Session == "" {
 			return fmt.Errorf("config: repo #%d missing 'session'", i)
+		}
+		if r.Session == "komandant" {
+			return fmt.Errorf("config: repo #%d session \"komandant\" is reserved for the controller", i)
 		}
 		info, err := os.Stat(r.Path)
 		if err != nil || !info.IsDir() {

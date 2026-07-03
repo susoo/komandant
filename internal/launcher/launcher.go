@@ -3,6 +3,7 @@ package launcher
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -19,15 +20,16 @@ var runCmd = func(args ...string) (string, string, error) {
 	return out.String(), errb.String(), err
 }
 
-// The komandant session is reserved for the remote-control controller claude.
-// A repo whose `session` is also "komandant" would collide with it.
+// The komandant session is reserved for the remote-control controller claude;
+// config validation rejects repos that claim it.
 const (
 	ControllerSession = "komandant"
 	ControllerWindow  = "komandant"
 	ControllerRCName  = "komandant"
-	// ControllerAgentName is the project agent (.claude/agents/<name>.md) whose
-	// body becomes the controller's system prompt, replacing the default.
-	ControllerAgentName = "komandant-controller"
+	// ControllerAgentName is the plugin-scoped agent whose body becomes the
+	// controller's system prompt, replacing the default. It resolves from the
+	// user-scope-installed komandant plugin, independent of the daemon's cwd.
+	ControllerAgentName = "komandant:komandant-controller"
 )
 
 var loginShells = map[string]bool{
@@ -102,7 +104,7 @@ func WorkerRCName(repo model.RepoConfig, number int) string {
 // not-alive signal — a genuinely broken tmux surfaces loudly in SpawnController.
 func ControllerAlive() bool {
 	out, _, err := runCmd("tmux", "list-panes",
-		"-t", ControllerSession+":"+ControllerWindow,
+		"-t", "="+ControllerSession+":"+ControllerWindow,
 		"-F", "#{pane_current_command}")
 	if err != nil {
 		return false
@@ -114,15 +116,28 @@ func ControllerAlive() bool {
 	return !loginShells[fields[0]]
 }
 
+// effortModelFlags renders optional " --effort X --model Y" for a claude argv.
+// An empty value omits its flag so claude's own default applies.
+func effortModelFlags(effort, modelName string) string {
+	var s string
+	if effort != "" {
+		s += " --effort " + effort
+	}
+	if modelName != "" {
+		s += " --model " + modelName
+	}
+	return s
+}
+
 // controllerInner builds the claude command for the controller window.
 //   - --agent gives it the orchestrator persona (replaces the default prompt).
 //   - --settings claudeMdExcludes drops only workdir's CLAUDE.md (the project
 //     dev rules); the user-global ~/.claude/CLAUDE.md still loads.
 //   - --append-system-prompt injects the managed-repos block when non-empty.
-func controllerInner(workdir, appendPrompt string) string {
+func controllerInner(workdir, appendPrompt, effort, modelName string) string {
 	excludes := fmt.Sprintf(`{"claudeMdExcludes":[%q]}`, filepath.Join(workdir, "CLAUDE.md"))
-	inner := fmt.Sprintf("claude --remote-control %s --dangerously-skip-permissions --effort max --agent %s --settings %s",
-		ControllerRCName, ControllerAgentName, shellQuote(excludes))
+	inner := fmt.Sprintf("claude --remote-control %s --dangerously-skip-permissions%s --agent %s --settings %s",
+		ControllerRCName, effortModelFlags(effort, modelName), ControllerAgentName, shellQuote(excludes))
 	if appendPrompt != "" {
 		inner += " --append-system-prompt " + shellQuote(appendPrompt)
 	}
@@ -132,8 +147,11 @@ func controllerInner(workdir, appendPrompt string) string {
 // sessionExists reports whether the named tmux session is present. A non-nil
 // error means the session is absent (has-session exits non-zero) — a genuinely
 // broken tmux surfaces loudly at the create call that follows.
+//
+// Session -t targets use tmux's "=name" exact-match form here and everywhere
+// else — a bare name prefix-matches (-t app matches app2).
 func sessionExists(name string) bool {
-	_, _, err := runCmd("tmux", "has-session", "-t", name)
+	_, _, err := runCmd("tmux", "has-session", "-t", "="+name)
 	return err == nil
 }
 
@@ -144,9 +162,9 @@ func sessionExists(name string) bool {
 //   - window present (dead) → respawn-window, replacing the dead shell
 //
 // Probing is read-only, so this is also safe to call in dry-run.
-func ControllerSpawnCmd(workdir, appendPrompt string) ([]string, error) {
-	inner := controllerInner(workdir, appendPrompt)
-	target := ControllerSession + ":" + ControllerWindow
+func ControllerSpawnCmd(workdir, appendPrompt, effort, modelName string) ([]string, error) {
+	inner := controllerInner(workdir, appendPrompt, effort, modelName)
+	target := "=" + ControllerSession + ":" + ControllerWindow
 	if !sessionExists(ControllerSession) {
 		return []string{
 			"tmux", "new-session", "-d",
@@ -166,15 +184,15 @@ func ControllerSpawnCmd(workdir, appendPrompt string) ([]string, error) {
 	}
 	return []string{
 		"tmux", "new-window", "-d",
-		"-t", ControllerSession, "-n", ControllerWindow,
+		"-t", "=" + ControllerSession, "-n", ControllerWindow,
 		"-c", workdir, inner,
 	}, nil
 }
 
 // SpawnController creates the controller window only where it is missing or
 // dead, never tearing down an existing session or live window.
-func SpawnController(workdir, appendPrompt string) error {
-	cmd, err := ControllerSpawnCmd(workdir, appendPrompt)
+func SpawnController(workdir, appendPrompt, effort, modelName string) error {
+	cmd, err := ControllerSpawnCmd(workdir, appendPrompt, effort, modelName)
 	if err != nil {
 		return err
 	}
@@ -188,11 +206,11 @@ func SpawnController(workdir, appendPrompt string) error {
 
 // EnsureController spawns the controller if it is not already alive.
 // It returns true when a spawn happened.
-func EnsureController(workdir, appendPrompt string) (bool, error) {
+func EnsureController(workdir, appendPrompt, effort, modelName string) (bool, error) {
 	if ControllerAlive() {
 		return false, nil
 	}
-	if err := SpawnController(workdir, appendPrompt); err != nil {
+	if err := SpawnController(workdir, appendPrompt, effort, modelName); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -206,7 +224,7 @@ func HasWindow(session, name string) (bool, error) {
 	if !sessionExists(session) {
 		return false, nil
 	}
-	out, stderr, err := runCmd("tmux", "list-windows", "-t", session, "-F", "#{window_name}")
+	out, stderr, err := runCmd("tmux", "list-windows", "-t", "="+session, "-F", "#{window_name}")
 	if err != nil {
 		return false, fmt.Errorf("tmux list-windows failed for session %q: %s",
 			session, strings.TrimSpace(stderr))
@@ -226,13 +244,21 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// workerInner builds the claude invocation shared by worker and babysitter
+// windows. The prompt file deletes itself once read, so a successful launch
+// leaves no temp file behind.
+func workerInner(repo model.RepoConfig, number int, branch, promptFile, effort, modelName string) string {
+	q := shellQuote(promptFile)
+	return fmt.Sprintf(`claude --remote-control %s -w %s --dangerously-skip-permissions%s "$(cat %s; rm -f %s)"`,
+		WorkerRCName(repo, number), branch, effortModelFlags(effort, modelName), q, q)
+}
+
 // BuildCommand returns the tmux command that launches the issue worker.
 // When the repo session is absent it is created with the issue window as its
 // first window (new-session); otherwise the window is added (new-window).
 // Probing is read-only, so this is safe in dry-run.
-func BuildCommand(repo model.RepoConfig, issue model.Issue, branch, promptFile string) []string {
-	inner := fmt.Sprintf(`claude --remote-control %s -w %s --dangerously-skip-permissions "$(cat %s)"`,
-		WorkerRCName(repo, issue.Number), branch, shellQuote(promptFile))
+func BuildCommand(repo model.RepoConfig, issue model.Issue, branch, promptFile, effort, modelName string) []string {
+	inner := workerInner(repo, issue.Number, branch, promptFile, effort, modelName)
 	if !sessionExists(repo.Session) {
 		return []string{
 			"tmux", "new-session", "-d",
@@ -244,19 +270,138 @@ func BuildCommand(repo model.RepoConfig, issue model.Issue, branch, promptFile s
 	}
 	return []string{
 		"tmux", "new-window", "-d",
-		"-t", repo.Session,
+		"-t", "=" + repo.Session,
 		"-n", branch,
 		"-c", repo.Path,
 		inner,
 	}
 }
 
-func Launch(repo model.RepoConfig, issue model.Issue, branch, promptFile string) error {
-	cmd := BuildCommand(repo, issue, branch, promptFile)
+func Launch(repo model.RepoConfig, issue model.Issue, branch, promptFile, effort, modelName string) error {
+	cmd := BuildCommand(repo, issue, branch, promptFile, effort, modelName)
 	_, stderr, err := runCmd(cmd...)
 	if err != nil {
 		return fmt.Errorf("tmux %s failed for issue #%d (session %q): %s",
 			cmd[1], issue.Number, repo.Session, strings.TrimSpace(stderr))
 	}
 	return nil
+}
+
+// findWindowID returns the tmux window_id of the session window whose name is
+// exactly name, or "" when the session or window is absent. Targeting by id,
+// never by name: tmux `-t name` targets prefix-match, so a fuzzy hit could
+// kill an unrelated window.
+func findWindowID(session, name string) (string, error) {
+	if !sessionExists(session) {
+		return "", nil
+	}
+	out, stderr, err := runCmd("tmux", "list-windows", "-t", "="+session, "-F", "#{window_id} #{window_name}")
+	if err != nil {
+		return "", fmt.Errorf("tmux list-windows failed for session %q: %s",
+			session, strings.TrimSpace(stderr))
+	}
+	for _, line := range strings.Split(out, "\n") {
+		id, winName, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if ok && winName == name {
+			return id, nil
+		}
+	}
+	return "", nil
+}
+
+// BabysitCommand returns the tmux command that launches a babysitter claude in
+// the issue's window. An existing window (the idle worker) is respawned in
+// place — killing the worker is intended, babysitters never reuse it via RC.
+// Absent window → new-window; absent session → new-session, like the worker
+// path. Probing is read-only, so this is safe in dry-run.
+func BabysitCommand(repo model.RepoConfig, issueNumber int, branch, promptFile, effort, modelName string) ([]string, error) {
+	inner := workerInner(repo, issueNumber, branch, promptFile, effort, modelName)
+	if !sessionExists(repo.Session) {
+		return []string{
+			"tmux", "new-session", "-d",
+			"-s", repo.Session,
+			"-n", branch,
+			"-c", repo.Path,
+			inner,
+		}, nil
+	}
+	id, err := findWindowID(repo.Session, branch)
+	if err != nil {
+		return nil, err
+	}
+	if id != "" {
+		return []string{
+			"tmux", "respawn-window", "-k",
+			"-t", "=" + repo.Session + ":" + id,
+			"-c", repo.Path,
+			inner,
+		}, nil
+	}
+	return []string{
+		"tmux", "new-window", "-d",
+		"-t", "=" + repo.Session,
+		"-n", branch,
+		"-c", repo.Path,
+		inner,
+	}, nil
+}
+
+func LaunchBabysit(repo model.RepoConfig, issueNumber int, branch, promptFile, effort, modelName string) error {
+	cmd, err := BabysitCommand(repo, issueNumber, branch, promptFile, effort, modelName)
+	if err != nil {
+		return err
+	}
+	_, stderr, err := runCmd(cmd...)
+	if err != nil {
+		return fmt.Errorf("tmux %s failed for issue #%d (session %q): %s",
+			cmd[1], issueNumber, repo.Session, strings.TrimSpace(stderr))
+	}
+	return nil
+}
+
+// Reap tears down a merged branch's leftovers: the tmux window, the git
+// worktree (no --force — a dirty worktree is warned about and left for a
+// human), and the local branch (safe -d only). Best-effort by design: every
+// failure is logged and never aborts the poll cycle.
+func Reap(repo model.RepoConfig, branch string, log *slog.Logger) {
+	id, err := findWindowID(repo.Session, branch)
+	switch {
+	case err != nil:
+		log.Warn("reap: window lookup failed", "session", repo.Session, "window", branch, "err", err)
+	case id != "":
+		if _, stderr, err := runCmd("tmux", "kill-window", "-t", "="+repo.Session+":"+id); err != nil {
+			log.Warn("reap: kill-window failed", "session", repo.Session, "window", branch,
+				"stderr", strings.TrimSpace(stderr))
+		}
+	}
+	out, stderr, err := runCmd("git", "-C", repo.Path, "worktree", "list", "--porcelain")
+	if err != nil {
+		log.Warn("reap: worktree list failed", "repo", repo.Path, "stderr", strings.TrimSpace(stderr))
+		return
+	}
+	if path := worktreeFor(out, branch); path != "" {
+		if _, stderr, err := runCmd("git", "-C", repo.Path, "worktree", "remove", path); err != nil {
+			log.Warn("reap: worktree remove failed, leaving it in place", "worktree", path,
+				"stderr", strings.TrimSpace(stderr))
+			// branch -d cannot succeed while the worktree still holds the branch.
+			return
+		}
+	}
+	if _, stderr, err := runCmd("git", "-C", repo.Path, "branch", "-d", branch); err != nil {
+		log.Warn("reap: branch delete failed", "branch", branch, "stderr", strings.TrimSpace(stderr))
+	}
+}
+
+// worktreeFor extracts from `git worktree list --porcelain` output the path of
+// the worktree checked out on branch, or "" when none is.
+func worktreeFor(porcelain, branch string) string {
+	var path string
+	for _, line := range strings.Split(porcelain, "\n") {
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			path = p
+		} else if b, ok := strings.CutPrefix(line, "branch "); ok && b == "refs/heads/"+branch {
+			return path
+		}
+	}
+	return ""
 }

@@ -43,12 +43,12 @@ func RepoSlug(path string) (string, error) {
 	return slug, nil
 }
 
-func ListIssues(repo model.RepoConfig, slug string) ([]model.Issue, error) {
+func ListIssues(slug, label string) ([]model.Issue, error) {
 	out, err := run("", "gh", "issue", "list",
 		"-R", slug,
-		"--label", repo.Label,
+		"--label", label,
 		"--state", "open",
-		"--json", "number,title,body,url",
+		"--json", "number,title",
 	)
 	if err != nil {
 		return nil, err
@@ -58,6 +58,50 @@ func ListIssues(repo model.RepoConfig, slug string) ([]model.Issue, error) {
 		return nil, fmt.Errorf("github: parse issue list: %w", err)
 	}
 	return issues, nil
+}
+
+// ListPRs returns all PRs (any state, newest first — gh's default order) whose
+// head is branch.
+func ListPRs(slug, branch string) ([]model.PRRef, error) {
+	out, err := run("", "gh", "pr", "list",
+		"-R", slug,
+		"--head", branch,
+		"--state", "all",
+		"--json", "number,state",
+		"--limit", "10",
+	)
+	if err != nil {
+		return nil, err
+	}
+	var prs []model.PRRef
+	if err := json.Unmarshal([]byte(out), &prs); err != nil {
+		return nil, fmt.Errorf("github: parse pr list: %w", err)
+	}
+	return prs, nil
+}
+
+// ViewPR fetches the babysit-relevant state of one PR.
+func ViewPR(slug string, number int) (*model.PRView, error) {
+	out, err := run("", "gh", "pr", "view", fmt.Sprint(number),
+		"-R", slug,
+		"--json", "state,url,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,comments",
+	)
+	if err != nil {
+		return nil, err
+	}
+	var view model.PRView
+	if err := json.Unmarshal([]byte(out), &view); err != nil {
+		return nil, fmt.Errorf("github: parse pr view: %w", err)
+	}
+	return &view, nil
+}
+
+func CommentPR(slug string, number int, body string) error {
+	_, err := run("", "gh", "pr", "comment", fmt.Sprint(number),
+		"-R", slug,
+		"--body", body,
+	)
+	return err
 }
 
 // ExistingLabels returns the set of label names defined in the repo.
@@ -92,6 +136,14 @@ func SwapLabel(slug string, number int, remove, add string) error {
 		"-R", slug,
 		"--remove-label", remove,
 		"--add-label", add,
+	)
+	return err
+}
+
+func Comment(dir, slug string, number int, body string) error {
+	_, err := run(dir, "gh", "issue", "comment", fmt.Sprint(number),
+		"-R", slug,
+		"--body", body,
 	)
 	return err
 }

@@ -2,33 +2,92 @@
 
 Polls local git repos for GitHub issues carrying an opt-in label and, for each
 new one, opens a tmux window (in the repo's session, created if missing) running an
-autonomous Claude Code worker that fixes the issue and opens a PR.
-Fire-and-forget. Design: [`docs/superpowers/specs/2026-06-19-komandant-design.md`](docs/superpowers/specs/2026-06-19-komandant-design.md).
+autonomous Claude Code worker that fixes the issue and opens a PR. The daemon
+then babysits the PR — CI failures, requested changes, and merge conflicts get
+autonomous fix rounds — until a human merges it.
+Design: [`docs/superpowers/specs/2026-07-03-komandant-babysit-and-plugin-design.md`](docs/superpowers/specs/2026-07-03-komandant-babysit-and-plugin-design.md).
+
+## Install
+
+The repo is a Claude Code plugin marketplace shipping two plugins:
+`komandant` (the `/komandant:issue` and `/komandant:setup` skills plus the
+controller agent) and `worktree-tools` (`wtn`/`wtc` worktree helpers and the
+continue-in-worktree / continue-in-new-session skills).
+
+```
+/plugin marketplace add susoo/komandant
+```
+
+then install both plugins, then run `/komandant:setup` — it checks the
+prerequisites, builds the binary (`go build`), installs the worker workflow to
+`~/.claude/workflows/`, and scaffolds `config.json` with you.
+
+Dev-checkout alternative:
+
+```sh
+git clone https://github.com/susoo/komandant && cd komandant
+CGO_ENABLED=0 go build -o komandant .
+cp workflows/komandant-implement.js ~/.claude/workflows/
+cp config.example.json config.json    # then edit
+```
+
+Requires dynamic workflows to be enabled for your account. After plugin
+updates, re-copy the workflow — plugins cannot ship workflows.
 
 ## How it works
 
+### Label lifecycle
+
+`trigger → in_progress → in_review → finished`; `feedback` = human needed,
+at any stage. GitHub labels are the only state — no local state file. All five
+labels are created per repo at startup if missing.
+
 1. Poll `gh issue list --label <trigger_label>` in each configured repo.
 2. For each issue, atomically swap its label: `trigger_label` -> `in_progress_label`.
-   Picked issues drop the trigger label, so they vanish from the next poll —
-   GitHub is the only state, no local state file.
+   Picked issues drop the trigger label, so they vanish from the next poll.
+   An issue whose title is not a conventional commit gets a comment and
+   `trigger_label` -> `feedback_label` instead.
 3. Derive a branch name from the issue's conventional-commit title, suffixed
    with the issue number for uniqueness (`fix: blabla bla`, issue 43 ->
    `fix/blabla-bla-43`). Open a tmux window in the repo's session (creating the
    session with `new-session` if absent, else `new-window`), named after that
    branch, running `claude -w <branch> --dangerously-skip-permissions "<seed prompt>"`.
 4. If the launch fails, swap the label back so the issue retries next poll.
+5. The worker swaps `in_progress_label` -> `in_review_label` right after
+   opening the PR; the daemon takes it from there (below).
+
+### PR babysitting (`in_review` scan)
+
+Each poll cycle, after the trigger scan, the daemon scans open issues carrying
+`in_review_label` and inspects each one's PR:
+
+- **Merged** → swap to `finished_label`, then reap the tmux window, worktree,
+  and local branch.
+- **Closed unmerged** (or no PR found) → comment + swap to `feedback_label`.
+- **Actionable** — CI red (and no checks still pending), `CHANGES_REQUESTED`,
+  or merge conflicts → spawn a babysitter: a fresh `claude` in the PR's
+  worktree that fixes CI, addresses review comments, resolves conflicts, and
+  pushes. Each round is claimed with a `**komandant babysit** round n/max` PR
+  comment; a cooldown (`babysit_cooldown_minutes`) spaces rounds, and after
+  `babysit_max_rounds` the issue is commented and swapped to `feedback_label`.
+- **Green but unreviewed**, or checks pending → do nothing; wait.
+
+komandant never merges — humans merge.
 
 ## Worker workflow
 
 Each worker runs the reusable dynamic workflow `komandant-implement`, which takes
 the issue end-to-end: spec → plan → TDD implementation → the issue's
-`## Evaluation`/`## Tests` checklist → a PR linked with `Closes #<n>`. On a green
-PR it swaps the issue label `in_progress_label` -> `finished_label`. If the
-checklist still fails after 3 repair rounds (or the issue lacks a checklist, or is
-too ambiguous), the worker comments on the issue, opens no PR, and swaps the label
-`in_progress_label` -> `feedback_label` so a human is flagged.
+`## Evaluation`/`## Tests` checklist → a PR linked with `Closes #<n>` (trivial,
+fully-specified issues skip the spec/plan ceremony). On a green
+checklist it opens the PR and swaps the issue label `in_progress_label` ->
+`in_review_label`. If the checklist still fails after 3 repair rounds (or the
+issue lacks a checklist, or is too ambiguous), the worker comments on the
+issue, opens no PR, and swaps the label `in_progress_label` -> `feedback_label`
+so a human is flagged.
 
-Issues opted in via the trigger label should carry an acceptance checklist:
+Issues opted in via the trigger label should carry an acceptance checklist
+(the `/komandant:issue` skill writes issues in this shape):
 
     ## Evaluation
     - [ ] `pytest tests/`
@@ -38,24 +97,15 @@ Issues opted in via the trigger label should carry an acceptance checklist:
 Backticked items are run as shell commands (exit 0 = pass); prose items are judged
 by an agent.
 
-### Install the workflow (once per host)
-
-The workflow must be available globally to every worker. Run this **from the
-repository root**:
-
-    ln -sf "$PWD/workflows/komandant-implement.js" \
-      ~/.claude/workflows/komandant-implement.js
-
-Requires dynamic workflows to be enabled for your account (see Claude Code's
-dynamic-workflows setting). The worker's tmux window must stay open until the workflow finishes —
+The worker's tmux window must stay open until the workflow finishes —
 workflows resume only within the same session.
 
 ## Requirements
 
 - `gh` (authenticated), `tmux` (repo session auto-created if missing), `claude` CLI.
 - Go ≥ 1.22 to build.
-- The `trigger_label`, `in_progress_label`, `finished_label`, and
-  `feedback_label` are created on GitHub per repo at startup if missing.
+- `~/.claude/workflows/komandant-implement.js` must exist — the daemon fails
+  loud at startup if it is missing (`/komandant:setup` installs it).
 
 ## Build
 
@@ -72,8 +122,13 @@ cp config.example.json config.json                    # then edit
 ./komandant run --config config.json                  # poll loop
 ```
 
-Workers run with `--dangerously-skip-permissions`; blast radius is the worktree
-on the host (not sandboxed).
+See `config.example.json` for all keys: the five labels, poll interval,
+babysit knobs (`babysit_max_rounds`, `babysit_cooldown_minutes`), optional
+per-role `*_effort`/`*_model` overrides, `audit_docs` (commit spec/plan files
+into target repos instead of a PR-body summary), and the repo list.
+
+Workers and babysitters run with `--dangerously-skip-permissions`; blast
+radius is the worktree on the host (not sandboxed).
 
 ## Tests
 

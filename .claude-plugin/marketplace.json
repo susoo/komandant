@@ -1,0 +1,19 @@
+{
+  "name": "komandant",
+  "description": "Autonomous GitHub-issue workers: the komandant daemon's companion plugin (issue writing, setup, controller agent) and git-worktree lifecycle tooling",
+  "owner": {
+    "name": "Martin"
+  },
+  "plugins": [
+    {
+      "name": "komandant",
+      "source": "./plugins/komandant",
+      "description": "Issue-writing, setup, and controller agent for the komandant autonomous-worker daemon"
+    },
+    {
+      "name": "worktree-tools",
+      "source": "./plugins/worktree-tools",
+      "description": "wtn/wtc worktree lifecycle scripts plus handoff skills for fresh Claude sessions"
+    }
+  ]
+}

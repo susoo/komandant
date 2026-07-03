@@ -1,0 +1,8 @@
+{
+  "name": "komandant",
+  "version": "0.1.0",
+  "author": {
+    "name": "Martin"
+  },
+  "description": "Companion plugin for the komandant daemon: /komandant:issue writes worker-ready GitHub issues, /komandant:setup installs the binary/workflow/config, and the komandant-controller agent runs the persistent cross-project orchestrator."
+}

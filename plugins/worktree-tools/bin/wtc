@@ -1,0 +1,62 @@
+#!/bin/bash
+set -euo pipefail
+
+# Must be inside a worktree (not the main repo)
+wt_path=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  echo "Not inside a git repo, dumbass." >&2
+  exit 1
+}
+
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || {
+  echo "Can't figure out what branch you're on." >&2
+  exit 1
+}
+
+# Verify this is actually a worktree, not the main repo
+if ! git rev-parse --git-common-dir &>/dev/null || [[ "$(git rev-parse --git-common-dir)" == "$(git rev-parse --git-dir)" ]]; then
+  echo "You're in the main repo, not a worktree. Get into a worktree first." >&2
+  exit 1
+fi
+
+# Bail if there are uncommitted changes
+if [[ -n $(git status --porcelain) ]]; then
+  echo "Dirty working tree. Commit or stash your shit first." >&2
+  exit 1
+fi
+
+main_dir=$(git rev-parse --git-common-dir)
+main_dir="${main_dir%/.git}"
+
+echo "Closing worktree for branch '$branch':"
+echo "  Remove worktree:  $wt_path"
+echo "  Kill tmux window: :$branch"
+echo "  Delete branch:    $branch (if merged; kept if not)"
+echo ""
+read -rp "Press Enter to confirm, Ctrl-C to bail..."
+
+# Teardown: a repo-defined WorktreeRemove hook owns it (docker stacks, volumes,
+# whatever else outlives `git worktree remove`); compose-down is only the
+# fallback for repos without one.
+hook_cmd=""
+if [[ -f "$main_dir/.claude/settings.json" ]]; then
+  hook_cmd=$(jq -r '.hooks.WorktreeRemove[0].hooks[0].command // empty' "$main_dir/.claude/settings.json")
+fi
+if [[ -n "$hook_cmd" ]]; then
+  printf '{"hook_event_name":"WorktreeRemove","cwd":"%s","worktree_path":"%s"}' "$main_dir" "$wt_path" \
+    | CLAUDE_PROJECT_DIR="$main_dir" bash -c "$hook_cmd"
+  echo "WorktreeRemove hook ran."
+elif [[ -f "$wt_path/docker-compose.yml" ]] || [[ -f "$wt_path/compose.yml" ]]; then
+  (cd "$wt_path" && docker compose down -v)
+  echo "Docker containers nuked."
+fi
+
+git worktree remove "$wt_path"
+echo "Worktree removed."
+
+if git -C "$main_dir" branch -d "$branch"; then
+  echo "Branch '$branch' deleted."
+else
+  echo "Branch '$branch' kept (unmerged or already gone — use 'git branch -D $branch' to force)."
+fi
+
+tmux kill-window -t ":$branch" 2>/dev/null && echo "Tmux window killed." || echo "No tmux window ':$branch' found (maybe already closed)."

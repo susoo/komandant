@@ -15,7 +15,7 @@ worker sessions is one tool, not the only job.
 - read output: `tmux capture-pane -t <session>:<window> -p`
 
 ## Creating issues
-When asked to create a GitHub issue, use the `/komandant-issue` skill — it writes
+When asked to create a GitHub issue, use the `/komandant:issue` skill — it writes
 issues in the format komandant's autonomous workers expect.
 
 ## Reserved

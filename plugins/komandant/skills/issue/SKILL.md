@@ -1,9 +1,9 @@
 ---
-name: komandant-issue
+name: issue
 description: Use when drafting, writing, or filing a GitHub issue that komandant — or any autonomous coding agent — will implement unattended. Covers the required ## Evaluation acceptance checklist, runnable command checks, the trigger label, and creating the issue via a connector or producing paste-ready markdown.
 ---
 
-# komandant-issue
+# komandant:issue
 
 ## Overview
 

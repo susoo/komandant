@@ -1,0 +1,8 @@
+{
+  "name": "worktree-tools",
+  "version": "0.1.0",
+  "author": {
+    "name": "Martin"
+  },
+  "description": "Git-worktree lifecycle tooling: wtn (spawn a worktree + tmux window + claude session) and wtc (tear one down, hook-aware), plus continue-in-worktree and continue-in-new-session handoff skills."
+}

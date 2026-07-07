@@ -14,6 +14,11 @@
       "name": "worktree-tools",
       "source": "./plugins/worktree-tools",
       "description": "wtn/wtc worktree lifecycle scripts plus handoff skills for fresh Claude sessions"
+    },
+    {
+      "name": "env-check",
+      "source": "./plugins/env-check",
+      "description": "Audit a repo's Claude Code env: LSP plugins and lint hooks for py/go/ts, plus hook-driven worktree isolation the komandant workers rely on"
     }
   ]
 }

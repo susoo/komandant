@@ -1,0 +1,8 @@
+{
+  "name": "env-check",
+  "version": "0.6.0",
+  "author": {
+    "name": "Martin"
+  },
+  "description": "Audit a repo's Claude Code env: LSP plugins, linting pre-commit hook, project memory, hook-driven git-worktree isolation (WorktreeCreate hook + split ops/setup-env.sh / ops/seed-db.sh provisioning, branch-derived ports + COMPOSE_PROJECT_NAME, WorktreeRemove teardown, cross-worktree edit blocking), and relevance of enabled plugins/MCP servers. Detection runs in parallel Opus subagents."
+}

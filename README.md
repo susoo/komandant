@@ -9,10 +9,12 @@ Design: [`docs/superpowers/specs/2026-07-03-komandant-babysit-and-plugin-design.
 
 ## Install
 
-The repo is a Claude Code plugin marketplace shipping two plugins:
+The repo is a Claude Code plugin marketplace shipping three plugins:
 `komandant` (the `/komandant:issue` and `/komandant:setup` skills plus the
-controller agent) and `worktree-tools` (`wtn`/`wtc` worktree helpers and the
-continue-in-worktree / continue-in-new-session skills).
+controller agent), `worktree-tools` (`wtn`/`wtc` worktree helpers and the
+continue-in-worktree / continue-in-new-session skills), and `env-check`
+(audits a repo's Claude Code env, including the hook-driven worktree
+isolation the komandant workers rely on).
 
 ```
 /plugin marketplace add susoo/komandant

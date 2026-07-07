@@ -24,7 +24,7 @@ docs; the current behavior contract is
 - `internal/runner` — poll loop; trigger scan + in_review scan per cycle; ensures the controller each cycle; per-issue skip-and-continue.
 - `internal/model` — shared types.
 - `workflows/komandant-implement.js` — the worker's dynamic workflow (installed to `~/.claude/workflows/` by `/komandant:setup`).
-- `plugins/` — the repo doubles as a plugin marketplace (`.claude-plugin/marketplace.json`): `plugins/komandant` (skills `issue`/`setup`, the controller agent) and `plugins/worktree-tools` (`wtn`/`wtc`, worktree skills). There is no `.claude/` directory anymore — skills and agents live in the plugins.
+- `plugins/` — the repo doubles as a plugin marketplace (`.claude-plugin/marketplace.json`): `plugins/komandant` (skills `issue`/`setup`, the controller agent), `plugins/worktree-tools` (`wtn`/`wtc`, worktree skills), and `plugins/env-check` (repo env audit incl. worktree isolation). There is no `.claude/` directory anymore — skills and agents live in the plugins.
 
 ## Build / test / run
 

@@ -6,20 +6,30 @@ autonomous Claude Code worker that fixes the issue and opens a PR. The daemon
 then babysits the PR — CI failures, requested changes, and merge conflicts get
 autonomous fix rounds — until a human merges it.
 
-## Install
+## Plugins & skills
 
 The repo is a Claude Code plugin marketplace shipping three plugins:
-`komandant` (the `/komandant:issue` and `/komandant:setup` skills plus the
-controller agent), `worktree-tools` (`wtn`/`wtc` worktree helpers and the
-continue-in-worktree / continue-in-new-session skills), and `env-check`
-(audits a repo's Claude Code env, including the hook-driven worktree
-isolation the komandant workers rely on).
+
+**komandant** — the daemon plus its issue-authoring and setup tooling
+- `/komandant:issue` — draft or file a GitHub issue shaped for unattended implementation: an `## Evaluation` acceptance checklist, runnable command checks, and the trigger label.
+- `/komandant:setup` — interactive install: preflight checks, `go build`, worker-workflow install, `config.json` scaffold, optional launchd service.
+- `komandant-controller` *(agent)* — persistent cross-project orchestrator that spawns and inspects worker sessions from the `komandant` tmux session.
+
+**worktree-tools** — fresh-session handoffs in isolated worktrees
+- `/worktree-tools:continue-in-worktree` — hand off to a new Claude session in a brand-new git worktree (isolated branch + tmux window), pre-loaded with a prompt or slash command.
+- `/worktree-tools:continue-in-new-session` — hand off to a new Claude session in the *same* worktree by splitting the current tmux pane.
+- `wtn` / `wtc` — shell helpers to create a new worktree / clean one up.
+
+**env-check** — repo Claude Code environment audit
+- `/env-check:env-check` — audit a repo's env: per-language LSP plugins, a lint pre-commit hook, project-local memory, hook-driven git-worktree isolation, and relevance of enabled plugins/MCP servers.
+
+## Install
 
 ```
 /plugin marketplace add susoo/komandant
 ```
 
-then install both plugins, then run `/komandant:setup` — it checks the
+then install the plugins, then run `/komandant:setup` — it checks the
 prerequisites, builds the binary (`go build`), installs the worker workflow to
 `~/.claude/workflows/`, and scaffolds `config.json` with you.
 

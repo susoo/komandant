@@ -5,7 +5,6 @@ new one, opens a tmux window (in the repo's session, created if missing) running
 autonomous Claude Code worker that fixes the issue and opens a PR. The daemon
 then babysits the PR — CI failures, requested changes, and merge conflicts get
 autonomous fix rounds — until a human merges it.
-Design: [`docs/superpowers/specs/2026-07-03-komandant-babysit-and-plugin-design.md`](docs/superpowers/specs/2026-07-03-komandant-babysit-and-plugin-design.md).
 
 ## Install
 

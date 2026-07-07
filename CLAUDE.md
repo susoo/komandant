@@ -10,9 +10,7 @@ in_review, finished, feedback — are the only state, no local state file.
 Workers spawn with Remote Control enabled (`--remote-control
 <session>-issue-<N>`) so the controller can address a specific worker.
 
-See `README.md` for the full flow and `docs/superpowers/specs/` for design
-docs; the current behavior contract is
-`docs/superpowers/specs/2026-07-03-komandant-babysit-and-plugin-design.md`.
+See `README.md` for the full flow.
 
 ## Layout
 

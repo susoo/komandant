@@ -6,6 +6,7 @@ config.json
 build/
 dist/
 .superpowers/
-docs/superpowers/
+# All docs are local working notes; whitelist specific files with !docs/<file> to publish.
+docs/*
 .DS_Store
 /komandant

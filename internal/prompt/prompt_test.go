@@ -41,13 +41,13 @@ func TestControllerContext(t *testing.T) {
 		t.Fatalf("empty repos: want \"\", got %q", got)
 	}
 	repos := []model.RepoConfig{
-		{Path: "/a", Session: "coach"},
-		{Path: "/b", Session: "er"},
+		{Path: "/a", Session: "foo"},
+		{Path: "/b", Session: "bar"},
 	}
-	slugs := map[string]string{"/a": "o/coach", "/b": "o/er"}
+	slugs := map[string]string{"/a": "o/foo", "/b": "o/bar"}
 	want := "Managed repos (komandant config):\n" +
-		"- o/coach — session \"coach\" — /a\n" +
-		"- o/er — session \"er\" — /b"
+		"- o/foo — session \"foo\" — /a\n" +
+		"- o/bar — session \"bar\" — /b"
 	if got := ControllerContext(repos, slugs); got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}

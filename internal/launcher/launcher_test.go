@@ -410,12 +410,12 @@ func TestControllerSpawnCmdEffortModelFlags(t *testing.T) {
 
 func TestControllerSpawnCmdAppendsPrompt(t *testing.T) {
 	stub(t, "", "", errFake{}) // session absent → new-session
-	got, err := ControllerSpawnCmd("/wd", "Managed repos:\n- session \"coach\" → /r", "", "")
+	got, err := ControllerSpawnCmd("/wd", "Managed repos:\n- session \"foo\" → /r", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	inner := got[len(got)-1]
-	wantSuffix := ` --append-system-prompt 'Managed repos:` + "\n" + `- session "coach" → /r'`
+	wantSuffix := ` --append-system-prompt 'Managed repos:` + "\n" + `- session "foo" → /r'`
 	if !strings.HasSuffix(inner, wantSuffix) {
 		t.Fatalf("inner = %q, want suffix %q", inner, wantSuffix)
 	}

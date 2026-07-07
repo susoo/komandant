@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -35,11 +36,15 @@ func baseCfg(repo model.RepoConfig) *config.Config {
 }
 
 // triggerIssues stubs listIssues to return the given issues for the trigger
-// label only, so they never leak into the in-review scan.
-func triggerIssues(issues ...model.Issue) func(string, string) ([]model.Issue, error) {
-	return func(_, label string) ([]model.Issue, error) {
+// label only, so they never leak into the in-review scan. It also pins the
+// trigger scan to state "open" — closed issues must never be picked up.
+func triggerIssues(issues ...model.Issue) func(string, string, string) ([]model.Issue, error) {
+	return func(_, label, state string) ([]model.Issue, error) {
 		if label != "komandant" {
 			return nil, nil
+		}
+		if state != "open" {
+			return nil, fmt.Errorf("trigger scan must list open issues, got state %q", state)
 		}
 		return issues, nil
 	}
@@ -54,7 +59,7 @@ func installSeams(t *testing.T) {
 		reap, writeBabysit, now}
 	t.Cleanup(func() {
 		repoSlug = orig[0].(func(string) (string, error))
-		listIssues = orig[1].(func(string, string) ([]model.Issue, error))
+		listIssues = orig[1].(func(string, string, string) ([]model.Issue, error))
 		swapLabel = orig[2].(func(string, int, string, string) error)
 		hasWindow = orig[3].(func(string, string) (bool, error))
 		launch = orig[4].(func(model.RepoConfig, model.Issue, string, string, string, string) error)
@@ -377,7 +382,7 @@ func TestRepoSlugFailureAborts(t *testing.T) {
 	installSeams(t)
 	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
 	repoSlug = func(string) (string, error) { return "", errFake{} }
-	listIssues = func(string, string) ([]model.Issue, error) {
+	listIssues = func(string, string, string) ([]model.Issue, error) {
 		t.Fatal("must not list issues if slug resolution failed")
 		return nil, nil
 	}
@@ -413,7 +418,7 @@ func TestControllerEnsuredEachCycle(t *testing.T) {
 		return true, nil
 	}
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
-	listIssues = func(string, string) ([]model.Issue, error) { return nil, nil }
+	listIssues = func(string, string, string) ([]model.Issue, error) { return nil, nil }
 	if err := Run(cfg, "/wd", true, false, quietLog()); err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +460,7 @@ func TestControllerDryRunDoesNotSpawn(t *testing.T) {
 		return []string{"tmux", "new-session"}, nil
 	}
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
-	listIssues = func(string, string) ([]model.Issue, error) { return nil, nil }
+	listIssues = func(string, string, string) ([]model.Issue, error) { return nil, nil }
 	if err := Run(baseCfg(repo), "/wd", true, true, quietLog()); err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +477,7 @@ func TestEnsureLabelsCreatesMissing(t *testing.T) {
 	}
 	var created []string
 	createLabel = func(_ string, name string) error { created = append(created, name); return nil }
-	listIssues = func(string, string) ([]model.Issue, error) { return nil, nil }
+	listIssues = func(string, string, string) ([]model.Issue, error) { return nil, nil }
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	if err := Run(baseCfg(repo), "/wd", true, false, quietLog()); err != nil {
 		t.Fatal(err)
@@ -488,7 +493,7 @@ func TestEnsureLabelsDryRunCreatesNothing(t *testing.T) {
 	repo := model.RepoConfig{Path: "/r", Session: "foo", Label: "komandant"}
 	existingLabels = func(string) (map[string]bool, error) { return map[string]bool{}, nil }
 	createLabel = func(string, string) error { t.Fatal("dry-run must not create labels"); return nil }
-	listIssues = func(string, string) ([]model.Issue, error) { return nil, nil }
+	listIssues = func(string, string, string) ([]model.Issue, error) { return nil, nil }
 	repoSlug = func(string) (string, error) { return "owner/repo", nil }
 	if err := Run(baseCfg(repo), "/wd", true, true, quietLog()); err != nil {
 		t.Fatal(err)

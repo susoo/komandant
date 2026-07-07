@@ -45,7 +45,7 @@ func TestRepoSlugEmptyErrors(t *testing.T) {
 
 func TestListIssuesArgvAndParse(t *testing.T) {
 	got := stub(t, `[{"number":7,"title":"T"}]`, "", nil)
-	issues, err := ListIssues("owner/repo", "komandant")
+	issues, err := ListIssues("owner/repo", "komandant", "all")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestListIssuesArgvAndParse(t *testing.T) {
 		t.Fatalf("issues = %+v", issues)
 	}
 	wantArgv := []string{"gh", "issue", "list", "-R", "owner/repo",
-		"--label", "komandant", "--state", "open", "--json", "number,title"}
+		"--label", "komandant", "--state", "all", "--limit", "100", "--json", "number,title"}
 	if !reflect.DeepEqual(*got, wantArgv) {
 		t.Fatalf("argv = %v", *got)
 	}

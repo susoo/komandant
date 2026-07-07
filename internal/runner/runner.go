@@ -138,10 +138,14 @@ func runController(cfg *config.Config, workdir, appendPrompt string, dryRun bool
 }
 
 func processRepo(cfg *config.Config, repo model.RepoConfig, slug string, dryRun bool, log *slog.Logger) {
-	issues, err := listIssues(slug, repo.Label)
+	issues, err := listIssues(slug, repo.Label, "open")
 	if err != nil {
 		log.Error("poll failed for repo", "path", repo.Path, "err", err)
 		return
+	}
+	if len(issues) == github.IssueListLimit {
+		log.Warn("issue list hit the fetch cap, some labelled issues are invisible",
+			"slug", slug, "label", repo.Label, "limit", github.IssueListLimit)
 	}
 	log.Info("labelled issues", "slug", slug, "count", len(issues))
 	for _, issue := range issues {

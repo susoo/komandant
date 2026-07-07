@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/susoo/komandant/internal/config"
+	"github.com/susoo/komandant/internal/github"
 	"github.com/susoo/komandant/internal/launcher"
 	"github.com/susoo/komandant/internal/model"
 	"github.com/susoo/komandant/internal/prompt"
@@ -18,13 +19,19 @@ import (
 // only state).
 const babysitMarkerPrefix = "**komandant babysit** round "
 
-// processReviews is the second scan per poll cycle: every open issue carrying
-// the in_review label gets its PR checked and, when actionable, babysat.
+// processReviews is the second scan per poll cycle: every issue carrying the
+// in_review label gets its PR checked and, when actionable, babysat. The scan
+// includes closed issues — merging a linked PR auto-closes its issue, and the
+// finished transition (swap + reap) must still fire for it.
 func processReviews(cfg *config.Config, repo model.RepoConfig, slug string, dryRun bool, log *slog.Logger) {
-	issues, err := listIssues(slug, cfg.InReviewLabel)
+	issues, err := listIssues(slug, cfg.InReviewLabel, "all")
 	if err != nil {
 		log.Error("in-review poll failed for repo", "path", repo.Path, "err", err)
 		return
+	}
+	if len(issues) == github.IssueListLimit {
+		log.Warn("issue list hit the fetch cap, some in-review issues are invisible",
+			"slug", slug, "label", cfg.InReviewLabel, "limit", github.IssueListLimit)
 	}
 	log.Info("in-review issues", "slug", slug, "count", len(issues))
 	for _, issue := range issues {

@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,11 +15,16 @@ import (
 )
 
 // reviewIssues stubs listIssues to return the given issues for the in_review
-// label only, so they never leak into the trigger scan.
-func reviewIssues(issues ...model.Issue) func(string, string) ([]model.Issue, error) {
-	return func(_, label string) ([]model.Issue, error) {
+// label only, so they never leak into the trigger scan. It also pins the
+// in_review scan to state "all" — merged PRs auto-close their issues, which
+// must stay visible for the finished transition.
+func reviewIssues(issues ...model.Issue) func(string, string, string) ([]model.Issue, error) {
+	return func(_, label, state string) ([]model.Issue, error) {
 		if label != "ir" {
 			return nil, nil
+		}
+		if state != "all" {
+			return nil, fmt.Errorf("in_review scan must list all issue states, got %q", state)
 		}
 		return issues, nil
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/susoo/komandant/internal/model"
@@ -43,11 +44,19 @@ func RepoSlug(path string) (string, error) {
 	return slug, nil
 }
 
-func ListIssues(slug, label string) ([]model.Issue, error) {
+// IssueListLimit caps every issue-list query. Callers must warn when a page
+// comes back full — issues beyond the cap are silently absent.
+const IssueListLimit = 100
+
+// ListIssues returns issues carrying label in the given state ("open" or
+// "all"). The in_review scan needs "all": merging a linked PR auto-closes its
+// issue, and the finished transition must still see it.
+func ListIssues(slug, label, state string) ([]model.Issue, error) {
 	out, err := run("", "gh", "issue", "list",
 		"-R", slug,
 		"--label", label,
-		"--state", "open",
+		"--state", state,
+		"--limit", strconv.Itoa(IssueListLimit),
 		"--json", "number,title",
 	)
 	if err != nil {

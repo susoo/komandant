@@ -58,8 +58,23 @@ func BranchName(issue model.Issue) (string, error) {
 	if typ == "" || slug == "" {
 		return "", fmt.Errorf("issue #%d title %q yields empty branch (type=%q slug=%q)", issue.Number, issue.Title, typ, slug)
 	}
-	return fmt.Sprintf("%s/%s-%d", typ, slug, issue.Number), nil
+	// claude's `-w` rejects worktree names longer than maxBranchLen; cap the slug
+	// so the branch fits, keeping the "<type>/" prefix and "-<number>" suffix.
+	suffix := fmt.Sprintf("-%d", issue.Number)
+	budget := maxBranchLen - len(typ) - len("/") - len(suffix)
+	if budget < 1 {
+		return "", fmt.Errorf("issue #%d: type %q and number leave no room for a branch slug within %d chars", issue.Number, typ, maxBranchLen)
+	}
+	if len(slug) > budget {
+		slug = strings.TrimRight(slug[:budget], "-")
+	}
+	return fmt.Sprintf("%s/%s%s", typ, slug, suffix), nil
 }
+
+// maxBranchLen is claude's `-w` worktree-name limit ("must be 64 characters or
+// fewer"); a longer name makes the worker exit at startup before creating the
+// worktree, so BranchName caps to it.
+const maxBranchLen = 64
 
 // commitType strips a conventional-commit "(scope)" and "!" from the pre-colon
 // part: "feat(api)!" -> "feat".

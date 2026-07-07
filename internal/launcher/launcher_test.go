@@ -36,6 +36,25 @@ func TestBranchName(t *testing.T) {
 	}
 }
 
+func TestBranchNameTruncatesToClaudeLimit(t *testing.T) {
+	// claude's `-w` rejects worktree names > 64 chars. BranchName must cap the
+	// slug while keeping the "<type>/" prefix and "-<number>" suffix intact and
+	// leaving no dangling hyphen. This exact title/number produced the 76-char
+	// name that silently killed issue #122's worker.
+	long := "fix: persistence safety for scheduling notes merge read back fail loud m0"
+	want := "fix/persistence-safety-for-scheduling-notes-merge-read-back-122"
+	got, err := BranchName(model.Issue{Number: 122, Title: long})
+	if err != nil {
+		t.Fatalf("BranchName error: %v", err)
+	}
+	if len(got) > 64 {
+		t.Fatalf("BranchName = %q (len %d); want <= 64", got, len(got))
+	}
+	if got != want {
+		t.Fatalf("BranchName = %q; want %q", got, want)
+	}
+}
+
 func TestBranchNameRejectsNonConventional(t *testing.T) {
 	if _, err := BranchName(model.Issue{Number: 1, Title: "blabla bla"}); err == nil {
 		t.Fatal("want error for title without \"type:\" prefix")

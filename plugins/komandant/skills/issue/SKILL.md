@@ -50,6 +50,15 @@ Title: Conventional-Commits style — `<type>: <concise imperative summary>`
 (e.g. `feat: add --json flag to greet CLI`). Type is one of `feat`, `fix`,
 `chore`, `refactor`, `docs`, `test`, `perf`. Lowercase type, lowercase summary.
 
+**Keep the summary short — aim for ≤ 50 characters, ~6 words.** komandant
+derives the worker's git branch/worktree name from the title
+(`<type>/<slugified-summary>-<issue-number>`), and claude's worktree names cap at
+64 characters. A long, clause-packed summary gets truncated mid-word, so the
+branch is less readable and less obviously tied to the issue. Put the detail in
+`## Context` / `## Desired behavior`, not the title. Prefer
+`fix: fail loud on scheduling-note read-back` over
+`fix: persistence safety for scheduling notes — merge read-back, fail loud (M0)`.
+
 Body:
 
 ```markdown
